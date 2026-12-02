@@ -3,6 +3,7 @@ import { GuidePage } from "@/components/pages/GuidePage";
 import { GUIDE_SLUGS } from "@/content/guides";
 import { getGuide } from "@/content/localized-guides";
 import { getDictionary } from "@/i18n/dictionary";
+import { localizedMetadata } from "@/i18n/metadata";
 
 export const dynamicParams = false;
 
@@ -13,13 +14,16 @@ export function generateStaticParams() {
 export async function generateMetadata({
   params,
 }: PageProps<"/guides/[slug]">): Promise<Metadata> {
-  const guide = getGuide("en", (await params).slug);
+  const { slug } = await params;
+  const guide = getGuide("en", slug);
   if (!guide) return {};
-  return {
+  const metadata = localizedMetadata("en", `/guides/${slug}`, {
     title: getDictionary("en").meta.guide.title.replace("{title}", guide.title),
     description: guide.description,
-    openGraph: { type: "article", title: guide.title, description: guide.description },
-  };
+    type: "article",
+  });
+  if (metadata.openGraph) metadata.openGraph.title = guide.title;
+  return metadata;
 }
 
 export default async function Page({ params }: PageProps<"/guides/[slug]">) {
