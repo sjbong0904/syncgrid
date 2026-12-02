@@ -2,39 +2,39 @@
 
 Play multiple YouTube and Twitch videos side by side, synced to the same moment. Copy the address bar URL to share a setup.
 
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+Live at <https://syncgrid.sinizlab.com>. Built with Next.js (App Router) and deployed to Cloudflare Workers with [vinext](https://github.com/cloudflare/vinext).
 
-## Getting Started
-
-First, run the development server:
+## Development
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev:vinext   # http://localhost:3001 (same runtime as production)
+npm run dev          # plain Next.js dev server, http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Checks:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npx next typegen     # generates PageProps / LayoutProps types into .next/types
+npx tsc --noEmit
+npm run lint
+npm run build:vinext
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Deployment
 
-## Learn More
+GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)):
 
-To learn more about Next.js, take a look at the following resources:
+- Every pull request runs typecheck, lint, tests and a production build.
+- Every push to `main` runs the same checks, then deploys to Cloudflare Workers (`npm run deploy:vinext`).
+- A deploy can also be started by hand from the Actions tab (`workflow_dispatch`, `main` only).
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Repository settings it needs:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Name | Kind | Value |
+|---|---|---|
+| `CLOUDFLARE_API_TOKEN` | Secret | API token with the "Edit Cloudflare Workers" permissions |
+| `CLOUDFLARE_ACCOUNT_ID` | Secret | Cloudflare account ID |
+| `NEXT_PUBLIC_ADSENSE_CLIENT` | Variable (optional) | AdSense publisher id (`ca-pub-…`). Ads and `/ads.txt` stay off while empty. |
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+`NEXT_PUBLIC_*` values are baked in at build time, so changing one needs a new deploy.
