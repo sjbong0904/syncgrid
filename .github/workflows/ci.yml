@@ -19,7 +19,10 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      # npm ci rejects the Windows-generated lock file: it lacks Linux-only
+      # optional deps (npm/cli#4828). npm install keeps the locked versions
+      # and fills those in.
+      - run: npm install --no-audit --no-fund
       # PageProps / LayoutProps are generated into .next/types.
       - run: npx next typegen
       - run: npx tsc --noEmit
@@ -48,7 +51,10 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      # npm ci rejects the Windows-generated lock file: it lacks Linux-only
+      # optional deps (npm/cli#4828). npm install keeps the locked versions
+      # and fills those in.
+      - run: npm install --no-audit --no-fund
       - run: npm run deploy:vinext
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
