@@ -3,7 +3,7 @@ import type { Dictionary } from "@/i18n/dictionaries/en";
 export const ja: Dictionary = {
   meta: {
     home: {
-      title: "SyncGrid — YouTubeの複数動画を同時再生",
+      title: "YouTubeの複数動画を同時再生・同期再生｜SyncGrid",
       description:
         "YouTubeやTwitchの複数動画を1画面に並べて、同じ瞬間に同期再生。Twitchの同時視聴にも対応し、マルチビューの画面はリンクひとつで共有できます。インストール・登録不要で無料です。",
     },
