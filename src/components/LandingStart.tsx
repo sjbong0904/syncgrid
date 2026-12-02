@@ -7,6 +7,17 @@ import { MAX_SLOTS } from "@/store/session";
 
 const STORAGE_KEY = "yt-multiviewer-session";
 
+export type LandingLabels = {
+  placeholder: string;
+  ariaLabel: string;
+  submit: string;
+  empty: string;
+  limit: string;
+  continueOne: string;
+  continueMany: string;
+  openEmpty: string;
+};
+
 function savedVideoCount(): number {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -21,7 +32,7 @@ function savedVideoCount(): number {
 const noopSubscribe = () => () => {};
 
 /** URL box on the landing page: opens the viewer with the pasted videos. */
-export function LandingStart() {
+export function LandingStart({ labels }: { labels: LandingLabels }) {
   const [value, setValue] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const saved = useSyncExternalStore(noopSubscribe, savedVideoCount, () => 0);
@@ -30,7 +41,7 @@ export function LandingStart() {
     event.preventDefault();
     const parsed = parseMediaInputs(value).slice(0, MAX_SLOTS);
     if (parsed.length === 0) {
-      setMessage("Paste at least one YouTube or Twitch URL.");
+      setMessage(labels.empty);
       return;
     }
     const search = buildShareSearch({
@@ -67,26 +78,26 @@ export function LandingStart() {
               event.currentTarget.form?.requestSubmit();
             }
           }}
-          placeholder={"Paste YouTube / Twitch URLs, one per line\nhttps://www.youtube.com/watch?v=…\nhttps://www.twitch.tv/videos/…"}
-          aria-label="Video URLs"
+          placeholder={labels.placeholder}
+          aria-label={labels.ariaLabel}
           className="min-h-24 min-w-0 flex-1 resize-y rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-3 text-sm text-zinc-100 outline-none placeholder:text-zinc-500 focus:border-rose-500 focus:ring-2 focus:ring-rose-500/30"
         />
         <button
           type="submit"
           className="shrink-0 rounded-lg bg-rose-600 px-5 py-3 text-sm font-semibold text-white hover:bg-rose-500 sm:self-stretch"
         >
-          Watch in sync
+          {labels.submit}
         </button>
       </form>
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-400">
-        {message ? <span className="text-rose-300">{message}</span> : <span>Up to {MAX_SLOTS} links, one per line</span>}
+        {message ? <span className="text-rose-300">{message}</span> : <span>{labels.limit.replace("{n}", String(MAX_SLOTS))}</span>}
         {saved > 0 ? (
           <a href="/watch" className="text-zinc-300 underline-offset-4 hover:text-white hover:underline">
-            Continue your last session ({saved} {saved === 1 ? "video" : "videos"}) →
+            {(saved === 1 ? labels.continueOne : labels.continueMany).replace("{n}", String(saved))}
           </a>
         ) : (
           <a href="/watch" className="text-zinc-300 underline-offset-4 hover:text-white hover:underline">
-            Open an empty viewer →
+            {labels.openEmpty}
           </a>
         )}
       </div>

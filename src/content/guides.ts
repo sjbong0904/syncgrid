@@ -10,8 +10,16 @@ export type GuideBlock =
   | { type: "ol"; items: string[] }
   | { type: "tip"; text: string };
 
+export const GUIDE_SLUGS = [
+  "watch-multiple-youtube-videos-at-once",
+  "sync-twitch-vods-side-by-side",
+  "compare-videos-side-by-side",
+] as const;
+
+export type GuideSlug = (typeof GUIDE_SLUGS)[number];
+
 export type Guide = {
-  slug: string;
+  slug: GuideSlug;
   title: string;
   description: string;
   /** ISO date the guide was last reviewed. */
@@ -19,6 +27,8 @@ export type Guide = {
   readMinutes: number;
   blocks: GuideBlock[];
 };
+
+export type GuideText = Pick<Guide, "title" | "description" | "blocks">;
 
 export const GUIDES: Guide[] = [
   {
