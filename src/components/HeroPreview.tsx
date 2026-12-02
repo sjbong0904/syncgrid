@@ -16,11 +16,13 @@ import { formatClock, formatOffset } from "@/lib/time";
 const MASTER = 768; // 12:48 on the master timeline
 const DURATION = 2466; // 41:06
 
+export type HeroLabels = { tiles: [string, string, string, string]; auto: string };
+
 const TILES = [
-  { label: "Main camera", offset: 0, tone: "from-zinc-800 to-zinc-900" },
-  { label: "Co-stream", offset: -1.4, tone: "from-zinc-800/80 to-zinc-900" },
-  { label: "Side angle", offset: 3.2, tone: "from-zinc-800/70 to-zinc-900" },
-  { label: "Reaction", offset: 135, tone: "from-zinc-800/90 to-zinc-900" },
+  { offset: 0, tone: "from-zinc-800 to-zinc-900" },
+  { offset: -1.4, tone: "from-zinc-800/80 to-zinc-900" },
+  { offset: 3.2, tone: "from-zinc-800/70 to-zinc-900" },
+  { offset: 135, tone: "from-zinc-800/90 to-zinc-900" },
 ];
 
 function localTime(seconds: number): string {
@@ -28,7 +30,7 @@ function localTime(seconds: number): string {
   return `${formatClock(seconds)}.${tenth}`;
 }
 
-export function HeroPreview() {
+export function HeroPreview({ labels }: { labels: HeroLabels }) {
   const progress = (MASTER / DURATION) * 100;
 
   return (
@@ -37,10 +39,10 @@ export function HeroPreview() {
       className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950 shadow-2xl shadow-black/40"
     >
       <div className="grid grid-cols-2 gap-px bg-zinc-800">
-        {TILES.map((tile) => (
-          <div key={tile.label} className={`relative aspect-video bg-gradient-to-b ${tile.tone}`}>
+        {TILES.map((tile, index) => (
+          <div key={labels.tiles[index]} className={`relative aspect-video bg-gradient-to-b ${tile.tone}`}>
             <span className="absolute left-2 top-2 flex max-w-[calc(100%-1rem)] items-center gap-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[11px]">
-              <span className="truncate text-zinc-200">{tile.label}</span>
+              <span className="truncate text-zinc-200">{labels.tiles[index]}</span>
               <span className="shrink-0 font-mono tabular-nums text-zinc-400">
                 {formatOffset(tile.offset)}
               </span>
@@ -72,7 +74,7 @@ export function HeroPreview() {
         <span className="hidden shrink-0 text-xs text-zinc-400 sm:inline">1×</span>
         <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-zinc-400">
           <LayoutIcon className="size-4" />
-          <span className="hidden sm:inline">Auto</span>
+          <span className="hidden sm:inline">{labels.auto}</span>
         </span>
         <FullscreenIcon className="size-4 shrink-0 text-zinc-400" />
         <MoreIcon className="size-4 shrink-0 text-zinc-400" />
