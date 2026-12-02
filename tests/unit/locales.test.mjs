@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isLocale, localePath, stripLocale, LOCALES, DEFAULT_LOCALE, INTL_LOCALES } from "../../src/i18n/locales.ts";
+import { isLocale, localePath, stripLocale, isTranslatedPath, LOCALES, DEFAULT_LOCALE, INTL_LOCALES } from "../../src/i18n/locales.ts";
 
 test("locale constants", () => {
   assert.deepEqual([...LOCALES], ["en", "ko", "ja"]);
@@ -29,4 +29,12 @@ test("isLocale", () => {
   assert.ok(isLocale("en"));
   assert.ok(!isLocale("fr"));
   assert.ok(!isLocale("JA"));
+});
+
+test("isTranslatedPath", () => {
+  assert.equal(isTranslatedPath("/"), true);
+  assert.equal(isTranslatedPath("/guides"), true);
+  assert.equal(isTranslatedPath("/guides/x"), true);
+  assert.equal(isTranslatedPath("/privacy"), false);
+  assert.equal(isTranslatedPath("/watch"), false);
 });

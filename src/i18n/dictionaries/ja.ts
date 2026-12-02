@@ -129,4 +129,12 @@ export const ja: Dictionary = {
     tiles: ["メインカメラ", "コラボ配信", "横アングル", "リアクション"],
     auto: "自動",
   },
+  nav: {
+    guides: "ガイド",
+    openViewer: "ビューアを開く",
+    privacy: "プライバシー",
+    notAffiliated:
+      "YouTube・Twitchとは関係のないサービスです。動画は公式の埋め込みプレーヤーで再生されます。",
+    languages: "言語",
+  },
 };

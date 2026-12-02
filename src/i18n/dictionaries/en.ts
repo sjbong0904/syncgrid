@@ -37,6 +37,13 @@ export type Dictionary = {
   };
   landing: LandingLabels;
   hero: HeroLabels;
+  nav: {
+    guides: string;
+    openViewer: string;
+    privacy: string;
+    notAffiliated: string;
+    languages: string;
+  };
 };
 
 export const en: Dictionary = {
@@ -167,5 +174,13 @@ export const en: Dictionary = {
   hero: {
     tiles: ["Main camera", "Co-stream", "Side angle", "Reaction"],
     auto: "Auto",
+  },
+  nav: {
+    guides: "Guides",
+    openViewer: "Open viewer",
+    privacy: "Privacy",
+    notAffiliated:
+      "Not affiliated with YouTube or Twitch. Videos play in their official embedded players.",
+    languages: "Language",
   },
 };

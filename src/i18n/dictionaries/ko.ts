@@ -129,4 +129,12 @@ export const ko: Dictionary = {
     tiles: ["메인 카메라", "코스트림", "측면 앵글", "리액션"],
     auto: "자동",
   },
+  nav: {
+    guides: "가이드",
+    openViewer: "뷰어 열기",
+    privacy: "개인정보처리방침",
+    notAffiliated:
+      "YouTube·Twitch와 관련 없는 서비스예요. 영상은 공식 임베드 플레이어로 재생돼요.",
+    languages: "언어",
+  },
 };

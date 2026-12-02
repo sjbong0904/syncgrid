@@ -40,3 +40,7 @@ export function stripLocale(pathname: string): { lang: Locale; path: string } {
   }
   return { lang: DEFAULT_LOCALE, path: pathname };
 }
+
+export function isTranslatedPath(path: string): boolean {
+  return path === "/" || path === "/guides" || /^\/guides\/[^/]+$/.test(path);
+}

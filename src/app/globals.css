@@ -58,3 +58,10 @@ body {
   outline: 2px solid var(--color-rose-400);
   outline-offset: 2px;
 }
+
+html:lang(ja) body {
+  font-family: var(--font-geist-sans), "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", Meiryo, sans-serif;
+}
+html:lang(ko) body {
+  font-family: var(--font-geist-sans), "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+}
