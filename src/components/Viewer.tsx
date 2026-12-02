@@ -1,0 +1,139 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { AddVideoForm } from "@/components/AddVideoForm";
+import { MasterControls } from "@/components/MasterControls";
+import { PlayerGrid } from "@/components/PlayerGrid";
+import { RemovedToast } from "@/components/RemovedToast";
+import { isFullscreenElement, toggleFullscreen } from "@/lib/fullscreen";
+import { importSessionFromUrl, startUrlSync } from "@/lib/share-sync";
+import {
+  pauseAll,
+  playOrPauseAll,
+  seekAllToMaster,
+  startOffsetCaptureLoop,
+  stopOffsetCaptureLoop,
+} from "@/lib/sync-engine";
+import { useSessionStore } from "@/store/session";
+
+function whenHydrated(callback: () => void): () => void {
+  if (useSessionStore.persist.hasHydrated()) {
+    callback();
+    return () => {};
+  }
+  return useSessionStore.persist.onFinishHydration(() => callback());
+}
+
+export function Viewer() {
+  const [ready, setReady] = useState(false);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  // localStorage restore → optional shared-URL override → keep URL in sync.
+  useEffect(() => {
+    let stopSync: (() => void) | undefined;
+    const unsubscribe = whenHydrated(() => {
+      importSessionFromUrl();
+      stopSync = startUrlSync();
+      setReady(true);
+    });
+    return () => {
+      unsubscribe();
+      stopSync?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    function syncFullscreen() {
+      setIsFullscreen(isFullscreenElement(stageRef.current));
+    }
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    document.addEventListener("webkitfullscreenchange", syncFullscreen);
+    return () => {
+      document.removeEventListener("fullscreenchange", syncFullscreen);
+      document.removeEventListener("webkitfullscreenchange", syncFullscreen);
+    };
+  }, []);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      const typing =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        target?.isContentEditable;
+      if (typing) return;
+
+      const state = useSessionStore.getState();
+
+      if (event.code === "Escape" && state.editMode) {
+        state.setEditMode(false);
+        return;
+      }
+      if (event.code === "Space") {
+        event.preventDefault();
+        void playOrPauseAll();
+        return;
+      }
+      if (event.code === "KeyF") {
+        const stage = stageRef.current;
+        if (!stage || state.slots.length === 0) return;
+        event.preventDefault();
+        void toggleFullscreen(stage);
+        return;
+      }
+      if (event.code === "ArrowLeft" || event.code === "ArrowRight") {
+        if (state.isSyncing || state.slots.length === 0) return;
+        event.preventDefault();
+        const delta = event.code === "ArrowLeft" ? -5 : 5;
+        state.setMasterTime(Math.max(0, state.masterTime + delta));
+        void seekAllToMaster(state.isPlaying);
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    startOffsetCaptureLoop();
+    return () => {
+      stopOffsetCaptureLoop();
+      pauseAll();
+    };
+  }, []);
+
+  if (!ready) {
+    return <div className="h-dvh bg-zinc-950" />;
+  }
+
+  return (
+    <div className="flex h-dvh flex-col overflow-hidden bg-zinc-950 text-zinc-100">
+      <header className="flex items-start gap-3 border-b border-zinc-800 px-3 py-2">
+        <Link href="/" className="hidden shrink-0 pt-2 sm:block" title="SyncGrid home">
+          <p className="text-sm font-semibold tracking-tight text-zinc-50">
+            SyncGrid
+          </p>
+        </Link>
+        <AddVideoForm />
+      </header>
+      <div
+        ref={stageRef}
+        className="viewer-stage flex min-h-0 flex-1 flex-col bg-zinc-950"
+      >
+        <PlayerGrid isFullscreen={isFullscreen} />
+        <MasterControls
+          isFullscreen={isFullscreen}
+          onToggleFullscreen={() => {
+            const stage = stageRef.current;
+            if (stage) void toggleFullscreen(stage);
+          }}
+        />
+      </div>
+      <RemovedToast />
+    </div>
+  );
+}
