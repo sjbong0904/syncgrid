@@ -4,14 +4,33 @@
     {
       "name": "dev",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
       "port": 3000
     },
     {
       "name": "dev-vinext",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev:vinext"],
+      "runtimeArgs": [
+        "run",
+        "dev:vinext"
+      ],
       "port": 3001
+    },
+    {
+      "name": "preview-vinext",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "start:vinext",
+        "--",
+        "--port",
+        "4173",
+        "--strictPort"
+      ],
+      "port": 4173
     }
   ]
 }

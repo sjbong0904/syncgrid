@@ -1,0 +1,1 @@
+client JS chunks total (bytes, uncompressed) before i18n: 583002
