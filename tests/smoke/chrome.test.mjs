@@ -62,6 +62,17 @@ test("/privacy language switcher points at each language home", async () => {
   assert.ok(links.some((a) => a.href === "/ja" && a.hreflang === "ja"));
 });
 
+test("header links the SiNiz Lab mark to sinizlab.com on every language", async () => {
+  for (const path of ["/", "/ko", "/ja"]) {
+    const { status, html } = await get(path);
+    assert.equal(status, 200);
+    assert.ok(
+      anchors(html).some((a) => a.href === "https://sinizlab.com"),
+      `${path} header links to https://sinizlab.com`,
+    );
+  }
+});
+
 test("/ja HTML has no English header or footer phrases", async () => {
   const { status, html } = await get("/ja");
   assert.equal(status, 200);
