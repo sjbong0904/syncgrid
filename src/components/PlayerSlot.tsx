@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   enableIframeAutoplay,
   loadYouTubeAPI,
@@ -44,9 +44,11 @@ type PlayerSlotProps = {
   /** Flush tiles: no rounded corners / borders. */
   compact?: boolean;
   style?: CSSProperties;
+  /** Drawn over the video area, under the info chip (the drag surface). */
+  frame?: ReactNode;
 };
 
-export function PlayerSlot({ slot, chrome, compact, style }: PlayerSlotProps) {
+export function PlayerSlot({ slot, chrome, compact, style, frame }: PlayerSlotProps) {
   const [adjustOpen, setAdjustOpen] = useState(false);
   // The overlay chip is only on screen while paused, so everything in it shows.
   const pinned = adjustOpen || chrome === "overlay";
@@ -343,9 +345,11 @@ export function PlayerSlot({ slot, chrome, compact, style }: PlayerSlotProps) {
         compact ? "" : "rounded-lg border border-zinc-800"
       }`}
       style={style}
+      data-tile-id={slot.id}
     >
       <div className="relative min-h-0 flex-1 bg-black">
         <div ref={hostRef} className="yt-host absolute inset-0" />
+        {frame}
         {slot.status === "loading" ? (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-black/70 text-sm text-zinc-400">
             Loading…

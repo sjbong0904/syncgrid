@@ -3,13 +3,14 @@ import { persist, createJSONStorage } from "zustand/middleware";
 import type { MediaKind, MediaProvider, ParsedMediaInput } from "@/lib/media";
 import {
   EMPTY_LAYOUT,
-  buildPreset,
+  bringToFront,
+  freezeRects,
   isPresetId,
+  layoutOrder,
+  legacyGridToFree,
   reconcileLayout,
-  resizeGrid,
-  trimGrid,
   visualOrder,
-  type GridLayout,
+  type Layout,
   type PresetId,
   type Rect,
 } from "@/lib/layouts";
@@ -42,10 +43,12 @@ export type SharedSessionInput = {
   sources: Array<ParsedMediaInput & { label: string }>;
   masterTime: number;
   playbackRate: number;
-  /** Preset id, or a custom grid whose rects are index-aligned with `sources`. */
+  /** Preset id, or rects index-aligned with `sources` (custom grids come from older links). */
   layout:
     | { preset: PresetId }
     | { preset: "custom"; cols: number; rows: number; rects: Array<Rect | null> }
+    /** Free rects carry `z`, their stacking position (higher is in front). */
+    | { preset: "free"; rects: Array<(Rect & { z?: number }) | null> }
     | null;
 };
 
@@ -55,10 +58,8 @@ type SessionState = {
   isPlaying: boolean;
   isSyncing: boolean;
   playbackRate: number;
-  layout: GridLayout;
-  editMode: boolean;
+  layout: Layout;
   showTileInfo: boolean;
-  keepAspect: boolean;
   lastRemoved: { slot: Slot; index: number; rect: Rect | null } | null;
   restoreRemoved: () => void;
   clearRemoved: () => void;
@@ -78,12 +79,11 @@ type SessionState = {
   setSyncing: (syncing: boolean) => void;
   setPlaybackRate: (rate: number) => void;
   applyPreset: (preset: PresetId) => void;
-  setTileRects: (rects: Record<string, Rect>) => void;
-  setGridSize: (cols: number, rows: number) => void;
-  trimLayout: () => void;
-  setEditMode: (editMode: boolean) => void;
+  /** Turns the template on screen (its rects as drawn) into a free layout. */
+  freezeLayout: (rects: Record<string, Rect>) => void;
+  setFreeRect: (id: string, rect: Rect) => void;
+  raiseTile: (id: string) => void;
   setShowTileInfo: (show: boolean) => void;
-  setKeepAspect: (keep: boolean) => void;
   loadShared: (input: SharedSessionInput) => void;
   resetSession: () => void;
 };
@@ -150,23 +150,44 @@ function legacyPreset(value: string | undefined): PresetId {
   return "auto";
 }
 
-function hydrateLayout(saved: unknown, slots: Slot[]): GridLayout {
+function stringList(value: unknown): string[] | null {
+  return Array.isArray(value) ? value.filter((item) => typeof item === "string") : null;
+}
+
+/** Reads a saved layout, including the grid layouts older versions saved. */
+function hydrateLayout(saved: unknown, slots: Slot[]): Layout {
   const ids = slots.map((slot) => slot.id);
   if (saved && typeof saved === "object" && "preset" in saved) {
-    const candidate = saved as GridLayout;
-    if (candidate.preset === "custom" || isPresetId(candidate.preset)) {
+    const candidate = saved as {
+      preset?: unknown;
+      rects?: unknown;
+      order?: unknown;
+      cols?: unknown;
+      rows?: unknown;
+    };
+    const rects =
+      candidate.rects && typeof candidate.rects === "object"
+        ? (candidate.rects as Record<string, Rect>)
+        : {};
+    const order = stringList(candidate.order);
+    if (candidate.preset === "free") {
+      return reconcileLayout({ preset: "free", rects, order: order ?? [] }, ids);
+    }
+    if (candidate.preset === "custom") {
+      return legacyGridToFree(
+        { cols: Number(candidate.cols) || 1, rows: Number(candidate.rows) || 1, rects },
+        ids,
+      );
+    }
+    if (typeof candidate.preset === "string" && isPresetId(candidate.preset)) {
       return reconcileLayout(
-        {
-          preset: candidate.preset,
-          cols: Number(candidate.cols) || 1,
-          rows: Number(candidate.rows) || 1,
-          rects: candidate.rects && typeof candidate.rects === "object" ? candidate.rects : {},
-        },
+        { preset: candidate.preset, rects: {}, order: order ?? visualOrder(ids, rects) },
         ids,
       );
     }
   }
-  return buildPreset(legacyPreset(typeof saved === "string" ? saved : undefined), ids);
+  const preset = legacyPreset(typeof saved === "string" ? saved : undefined);
+  return reconcileLayout({ preset, rects: {}, order: ids }, ids);
 }
 
 const persistStorage = createJSONStorage(() => {
@@ -192,11 +213,11 @@ export function slotCanSeek(slot: Slot): boolean {
 }
 
 /** Slots in on-screen order (useful for numbering / presets). */
-export function slotsInVisualOrder(slots: Slot[], layout: GridLayout): Slot[] {
+export function slotsInVisualOrder(slots: Slot[], layout: Layout): Slot[] {
   const byId = new Map(slots.map((slot) => [slot.id, slot]));
-  return visualOrder(
-    slots.map((slot) => slot.id),
+  return layoutOrder(
     layout,
+    slots.map((slot) => slot.id),
   ).map((id) => byId.get(id)!);
 }
 
@@ -209,9 +230,7 @@ export const useSessionStore = create<SessionState>()(
       isSyncing: false,
       playbackRate: 1,
       layout: EMPTY_LAYOUT,
-      editMode: false,
       showTileInfo: true,
-      keepAspect: true,
       lastRemoved: null,
 
       addVideos: (items) => {
@@ -253,7 +272,6 @@ export const useSessionStore = create<SessionState>()(
             { ...layout, rects },
             nextSlots.map((slot) => slot.id),
           ),
-          editMode: nextSlots.length === 0 ? false : get().editMode,
           ...(removed ? { lastRemoved: { slot: removed, index, rect } } : {}),
         });
       },
@@ -285,7 +303,7 @@ export const useSessionStore = create<SessionState>()(
           ...slots.slice(insertAt),
         ];
         const rects = { ...layout.rects };
-        if (layout.preset === "custom" && rect !== null) {
+        if (layout.preset === "free" && rect !== null) {
           rects[restored.id] = rect;
         }
         set({
@@ -381,59 +399,44 @@ export const useSessionStore = create<SessionState>()(
 
       applyPreset: (preset) => {
         const { slots, layout } = get();
-        set({
-          layout: buildPreset(
-            preset,
-            visualOrder(
-              slots.map((slot) => slot.id),
-              layout,
-            ),
-          ),
-        });
+        const ids = slots.map((slot) => slot.id);
+        set({ layout: { preset, rects: {}, order: layoutOrder(layout, ids) } });
       },
 
-      setTileRects: (rects) => {
+      freezeLayout: (rects) => {
         const { slots, layout } = get();
         set({
           layout: reconcileLayout(
-            {
-              preset: "custom",
-              cols: layout.cols,
-              rows: layout.rows,
-              rects: { ...layout.rects, ...rects },
-            },
+            { preset: "free", rects: freezeRects(rects), order: layout.order },
             slots.map((slot) => slot.id),
           ),
         });
       },
 
-      setGridSize: (cols, rows) => {
+      setFreeRect: (id, rect) => {
         const { slots, layout } = get();
+        if (layout.preset !== "free") return;
         set({
-          layout: resizeGrid(
-            layout,
+          layout: reconcileLayout(
+            { ...layout, rects: { ...layout.rects, [id]: rect } },
             slots.map((slot) => slot.id),
-            cols,
-            rows,
           ),
         });
       },
 
-      trimLayout: () => {
+      raiseTile: (id) => {
         const { layout } = get();
-        if (layout.preset !== "custom") return;
-        set({ layout: trimGrid(layout) });
+        const next = bringToFront(layout, id);
+        if (next !== layout) set({ layout: next });
       },
 
-      setEditMode: (editMode) =>
-        set({ editMode: editMode && get().slots.length > 0 }),
       setShowTileInfo: (showTileInfo) => set({ showTileInfo }),
-      setKeepAspect: (keepAspect) => set({ keepAspect }),
 
       loadShared: (input) => {
         const slots: Slot[] = [];
         const seen = new Set<string>();
         const customRects: Record<string, Rect> = {};
+        const stackOrder: Array<{ id: string; z: number }> = [];
         input.sources.forEach((source, index) => {
           if (seen.has(source.sourceKey) || slots.length >= MAX_SLOTS) return;
           seen.add(source.sourceKey);
@@ -443,22 +446,34 @@ export const useSessionStore = create<SessionState>()(
             const rect = input.layout.rects[index];
             if (rect) customRects[slot.id] = rect;
           }
+          if (input.layout?.preset === "free") {
+            const rect = input.layout.rects[index];
+            if (rect) {
+              const { z = index, ...box } = rect;
+              customRects[slot.id] = box;
+              stackOrder.push({ id: slot.id, z });
+            }
+          }
         });
 
         const ids = slots.map((slot) => slot.id);
-        let layout: GridLayout;
+        let layout: Layout;
         if (input.layout?.preset === "custom") {
+          layout = legacyGridToFree(
+            { cols: input.layout.cols, rows: input.layout.rows, rects: customRects },
+            ids,
+          );
+        } else if (input.layout?.preset === "free") {
           layout = reconcileLayout(
             {
-              preset: "custom",
-              cols: input.layout.cols,
-              rows: input.layout.rows,
+              preset: "free",
               rects: customRects,
+              order: stackOrder.sort((x, y) => x.z - y.z).map((item) => item.id),
             },
             ids,
           );
         } else {
-          layout = buildPreset(input.layout?.preset ?? "auto", ids);
+          layout = { preset: input.layout?.preset ?? "auto", rects: {}, order: ids };
         }
 
         set({
@@ -468,7 +483,6 @@ export const useSessionStore = create<SessionState>()(
           playbackRate: input.playbackRate,
           isPlaying: false,
           isSyncing: false,
-          editMode: false,
         });
       },
 
@@ -480,7 +494,6 @@ export const useSessionStore = create<SessionState>()(
           isSyncing: false,
           playbackRate: 1,
           layout: EMPTY_LAYOUT,
-          editMode: false,
           lastRemoved: null,
         });
       },
@@ -506,7 +519,6 @@ export const useSessionStore = create<SessionState>()(
         playbackRate: state.playbackRate,
         layout: state.layout,
         showTileInfo: state.showTileInfo,
-        keepAspect: state.keepAspect,
       }),
       merge: (persisted, current) => {
         const saved = persisted as
@@ -517,7 +529,6 @@ export const useSessionStore = create<SessionState>()(
               layout?: unknown;
               gridLayout?: string;
               showTileInfo?: boolean;
-              keepAspect?: boolean;
             }
           | undefined;
         const slots = hydrateSlots(
@@ -533,10 +544,8 @@ export const useSessionStore = create<SessionState>()(
           masterTime: Number(saved?.masterTime) || 0,
           playbackRate: Number(saved?.playbackRate) || 1,
           showTileInfo: saved?.showTileInfo ?? true,
-          keepAspect: saved?.keepAspect ?? true,
           isPlaying: false,
           isSyncing: false,
-          editMode: false,
         };
       },
     },

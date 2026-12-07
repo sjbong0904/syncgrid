@@ -72,7 +72,7 @@ export const en: Dictionary = {
       },
       {
         title: "Any layout you want",
-        body: "Pick a preset, or drag and resize tiles on a grid. The videos sit edge to edge, like a wall of screens.",
+        body: "Start from a template, then move and resize each video like a window. Templates line the videos up edge to edge, like a wall of screens.",
       },
       {
         title: "YouTube and Twitch together",

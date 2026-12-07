@@ -12,6 +12,9 @@
  * r: playbackRate. Omitted when 1.
  * l: omitted when layout is null. A named preset is l=<preset>. Custom is
  *    {cols}x{rows} plus _x.y.w.h for each rect, or _- for a null rect.
+ *    Free is f plus _x.y.w.h.z for each rect (units of 1/10000 of the stage
+ *    on each axis; z is the stacking position, higher is in front), or _-.
+ *    Custom grids are no longer written but older links still load.
  *
  * Example: ?v=yt~dQw4w9WgXcQ~12.5&v=tv~12345~-3&v=tl~nasa&t=90&r=1.5&l=3x2_0.0.2.2_2.0.1.1_-
  */
@@ -20,7 +23,7 @@ import type { MediaKind, MediaProvider } from "@/lib/media";
 
 export const SHARE_MAX_SOURCES = 12;
 
-export type ShareRect = { x: number; y: number; w: number; h: number };
+export type ShareRect = { x: number; y: number; w: number; h: number; z?: number };
 
 export type SharedSource = {
   provider: MediaProvider;
@@ -35,7 +38,7 @@ export type SharedLayout = {
   cols: number;
   rows: number;
   rects: Array<ShareRect | null>;
-}; // rects use the same index order as sources. cols/rows/rects are meaningful only when preset === "custom"
+}; // rects use the same index order as sources. cols/rows/rects are meaningful only when preset is "custom" or "free"
 
 export type SharedState = {
   sources: SharedSource[];
@@ -48,6 +51,9 @@ const YT_ID_RE = /^[\w-]{11}$/;
 const TV_ID_RE = /^\d+$/;
 const TL_ID_RE = /^[a-z0-9_]{3,25}$/i;
 const CUSTOM_LAYOUT_RE = /^(\d+)x(\d+)(_|$)/;
+const FREE_LAYOUT_RE = /^f(_|$)/;
+/** Must match FREE_SCALE in lib/layouts.ts. */
+const FREE_SCALE = 10000;
 const PRESET_RE = /^[a-z0-9-]{1,20}$/;
 const UINT_RE = /^\d+$/;
 
@@ -85,6 +91,14 @@ function encodeSource(source: SharedSource): string | null {
 }
 
 function encodeLayout(layout: SharedLayout, skipped: Set<number>): string {
+  if (layout.preset === "free") {
+    let value = "f";
+    layout.rects.forEach((rect, index) => {
+      if (skipped.has(index)) return;
+      value += rect ? `_${rect.x}.${rect.y}.${rect.w}.${rect.h}.${rect.z ?? index}` : "_-";
+    });
+    return value;
+  }
   if (layout.preset !== "custom") return layout.preset;
   let value = `${layout.cols}x${layout.rows}`;
   layout.rects.forEach((rect, index) => {
@@ -207,8 +221,28 @@ function parseRect(
   return { x, y, w, h };
 }
 
+function parseFreeRect(token: string | undefined): ShareRect | null {
+  if (token == null || token === "" || token === "-") return null;
+  const parts = token.split(".");
+  if (parts.length !== 5) return null;
+  const rect = parseRect(parts.slice(0, 4).join("."), FREE_SCALE, FREE_SCALE);
+  const z = parseUint(parts[4]);
+  if (rect == null || z == null) return null;
+  return { ...rect, z };
+}
+
 function decodeLayout(raw: string | null, kept: boolean[]): SharedLayout | null {
   if (raw == null) return null;
+
+  if (FREE_LAYOUT_RE.test(raw)) {
+    const tokens = raw.split("_").slice(1);
+    const rects: Array<ShareRect | null> = [];
+    kept.forEach((keep, index) => {
+      if (!keep) return;
+      rects.push(parseFreeRect(tokens[index]));
+    });
+    return { preset: "free", cols: FREE_SCALE, rows: FREE_SCALE, rects };
+  }
 
   const custom = CUSTOM_LAYOUT_RE.exec(raw);
   if (custom) {
