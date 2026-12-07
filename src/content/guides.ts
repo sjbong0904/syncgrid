@@ -135,6 +135,10 @@ export const GUIDES: Guide[] = [
       },
       {
         type: "tip",
+        text: "Pausing one video during Play all stops the master timeline at that moment, while the other videos keep playing. Their offsets grow until you pause them, so you can line them up against the paused one. Play the paused video again (or press Play all) and everything resumes with those offsets.",
+      },
+      {
+        type: "tip",
         text: "Twitch links with ?t=1h2m3s keep their timestamp. If the people sharing VODs with you include the timestamp of the reference moment, the videos arrive almost lined up.",
       },
       { type: "h2", text: "Mixing Twitch and YouTube" },
