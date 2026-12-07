@@ -21,7 +21,7 @@ export function AdSlot({ name, className }: AdSlotProps) {
       <div
         className={`flex h-24 items-center justify-center rounded-lg border border-dashed border-zinc-800 text-[11px] uppercase tracking-wider text-zinc-600 ${className ?? ""}`}
       >
-        Ad slot · {name}
+        Ad slot | {name}
       </div>
     );
   }

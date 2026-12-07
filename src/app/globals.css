@@ -54,6 +54,14 @@ body {
   display: none;
 }
 
+/* The one textured use of the brand rose: the start button ring, the preview
+   band and the closing band. Everything else stays flat zinc. */
+.rose-surface {
+  background:
+    radial-gradient(120% 80% at 20% 0%, rgb(255 228 230 / 0.55) 0%, rgb(255 228 230 / 0) 45%),
+    linear-gradient(155deg, #fb7185 0%, #e11d48 38%, #881337 72%, #3f0614 100%);
+}
+
 :where(a, button, summary, select, input[type="range"]):focus-visible {
   outline: 2px solid var(--color-rose-400);
   outline-offset: 2px;

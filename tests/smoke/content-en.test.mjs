@@ -10,7 +10,7 @@ test("/ includes the English home copy", async () => {
   assert.match(html, /Synced to the same moment/);
   assert.match(html, /Is it free\?/);
   assert.match(html, /Paste YouTube \/ Twitch URLs, one per line/);
-  assert.match(html, /Main camera/);
+  assert.match(html, /Watch-along/);
 });
 
 test("/guides includes the English index copy", async () => {

@@ -20,7 +20,7 @@ const FORBIDDEN = [
   "Short how-tos for watching",
   "min read",
   "Start watching",
-  "Main camera",
+  "Watch-along",
   "How to watch multiple YouTube videos at the same time",
 ];
 
