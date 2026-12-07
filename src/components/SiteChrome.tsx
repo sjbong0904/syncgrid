@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { PrivacyChoicesLink } from "@/components/AdSense";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { SyncGridMark } from "@/components/SyncGridMark";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { localePath, type Locale } from "@/i18n/locales";
 
@@ -32,7 +33,11 @@ export function SiteHeader({ lang, labels }: { lang: Locale; labels: Dictionary[
   return (
     <header className="mx-auto flex max-w-6xl items-center justify-between gap-3 whitespace-nowrap px-4 py-4 sm:gap-4">
       <div className="flex items-center gap-2.5">
-        <Link href={localePath(lang, "/")} className="text-base font-semibold tracking-tight text-zinc-50">
+        <Link
+          href={localePath(lang, "/")}
+          className="flex items-center gap-1.5 text-base font-semibold tracking-tight text-zinc-50"
+        >
+          <SyncGridMark />
           SyncGrid
         </Link>
         <a
