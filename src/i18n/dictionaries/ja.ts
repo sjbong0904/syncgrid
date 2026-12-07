@@ -17,8 +17,10 @@ export const ja: Dictionary = {
     },
   },
   home: {
+    eyebrow: "YouTube / Twitch / 最大{n}本",
     h1: "複数の動画を同期して同時再生",
     lead: "YouTubeとTwitchの動画を並べ、同じ瞬間に揃えて、1本のタイムラインでまとめて操作できます。",
+    statement: "一度揃えれば、すべての画面が同じ瞬間を再生",
     features: [
       {
         title: "同じ瞬間に同期",
@@ -67,6 +69,7 @@ export const ja: Dictionary = {
       "スポーツ、レース、スピードランを、別の中継で見る",
     ],
     guidesHeading: "ガイド",
+    readGuide: "読む →",
     faqHeading: "よくある質問",
     faq: [
       {
@@ -98,6 +101,9 @@ export const ja: Dictionary = {
         a: "はい。ブラウザに保存されます。ビューアを開き直しても、動画・オフセット・レイアウトは残っています。",
       },
     ],
+    ctaHeading: "動画2本から、すぐに始められます",
+    ctaBody: "インストールも登録も不要。リンクを貼るだけです。",
+    ctaLink: "↑ リンクを貼る",
   },
   guidesIndex: {
     h1: "ガイド",
@@ -118,15 +124,16 @@ export const ja: Dictionary = {
     placeholder:
       "YouTube / Twitch の URL を1行に1つ貼り付け\nhttps://www.youtube.com/watch?v=…\nhttps://www.twitch.tv/videos/…",
     ariaLabel: "動画のURL",
-    submit: "同期して再生",
-    empty: "YouTubeまたはTwitchのURLを、1つ以上貼り付けてください。",
+    submit: "ビューアを開く",
+    empty: "YouTubeまたはTwitchのURLが見つかりません。",
     limit: "最大{n}件、1行に1つ",
-    continueOne: "前回のセッションを続ける（動画{n}本）→",
-    continueMany: "前回のセッションを続ける（動画{n}本）→",
-    openEmpty: "空のビューアを開く →",
+    hintFilled: "URLを貼るとすぐに同期再生",
+    hintEmpty: "空のままなら空のビューアで開始",
+    continueOne: "空のままなら前回のセッション（動画{n}本）を再開",
+    continueMany: "空のままなら前回のセッション（動画{n}本）を再開",
   },
   hero: {
-    tiles: ["メインカメラ", "コラボ配信", "横アングル", "リアクション"],
+    tiles: ["試合", "同時視聴", "別アングル", "スタッツ中継"],
     auto: "自動",
   },
   nav: {

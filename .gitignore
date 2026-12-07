@@ -45,3 +45,6 @@ next-env.d.ts
 
 # superpowers plan workspaces
 /.superpowers/
+
+# landing preview originals (only blurred copies in public/hero are published)
+/hero-src/

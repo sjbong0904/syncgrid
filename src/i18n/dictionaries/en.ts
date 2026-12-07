@@ -8,8 +8,10 @@ export type Dictionary = {
     guide: { title: string };
   };
   home: {
+    eyebrow: string;
     h1: string;
     lead: string;
+    statement: string;
     features: { title: string; body: string }[];
     howItWorks: string;
     steps: { title: string; body: string }[];
@@ -17,8 +19,12 @@ export type Dictionary = {
     useCasesHeading: string;
     useCases: string[];
     guidesHeading: string;
+    readGuide: string;
     faqHeading: string;
     faq: { q: string; a: string }[];
+    ctaHeading: string;
+    ctaBody: string;
+    ctaLink: string;
   };
   guidesIndex: {
     h1: string;
@@ -63,8 +69,10 @@ export const en: Dictionary = {
     },
   },
   home: {
+    eyebrow: "YouTube / Twitch / up to {n} videos",
     h1: "Watch multiple videos in sync",
     lead: "Put YouTube and Twitch videos side by side, line them up to the same moment, and control them all with one timeline.",
+    statement: "Line them up once, and every screen plays the same moment",
     features: [
       {
         title: "Synced to the same moment",
@@ -113,6 +121,7 @@ export const en: Dictionary = {
       "Sports, races and speedruns from different broadcasts",
     ],
     guidesHeading: "Guides",
+    readGuide: "Read →",
     faqHeading: "FAQ",
     faq: [
       {
@@ -144,6 +153,9 @@ export const en: Dictionary = {
         a: "Yes, in your browser. Reopen the viewer and your videos, offsets and layout are still there.",
       },
     ],
+    ctaHeading: "Two videos are all it takes",
+    ctaBody: "Nothing to install and no account. Just paste your links.",
+    ctaLink: "↑ Paste your links",
   },
   guidesIndex: {
     h1: "Guides",
@@ -164,15 +176,16 @@ export const en: Dictionary = {
     placeholder:
       "Paste YouTube / Twitch URLs, one per line\nhttps://www.youtube.com/watch?v=…\nhttps://www.twitch.tv/videos/…",
     ariaLabel: "Video URLs",
-    submit: "Watch in sync",
-    empty: "Paste at least one YouTube or Twitch URL.",
+    submit: "Open viewer",
+    empty: "No YouTube or Twitch URL found in the text.",
     limit: "Up to {n} links, one per line",
-    continueOne: "Continue your last session ({n} video) →",
-    continueMany: "Continue your last session ({n} videos) →",
-    openEmpty: "Open an empty viewer →",
+    hintFilled: "Paste links to play them in sync",
+    hintEmpty: "leave it empty to start with an empty viewer",
+    continueOne: "leave it empty to continue your last session ({n} video)",
+    continueMany: "leave it empty to continue your last session ({n} videos)",
   },
   hero: {
-    tiles: ["Main camera", "Co-stream", "Side angle", "Reaction"],
+    tiles: ["Match", "Watch-along", "Other angle", "Stats feed"],
     auto: "Auto",
   },
   nav: {

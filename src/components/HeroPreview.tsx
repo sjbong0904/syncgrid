@@ -4,13 +4,19 @@ import {
   MoreIcon,
   PlayIcon,
 } from "@/components/ControlIcons";
+import { HERO_SCENES } from "@/components/HeroScenes";
+import heroImages from "@/components/hero-images.json";
 import { formatClock, formatOffset } from "@/lib/time";
 
 /**
  * Static picture of the viewer for the landing hero, drawn the way the real
- * viewer looks when paused: tiles edge to edge, each with its name and offset
- * in the corner, and one control bar under them. Decorative, so it is hidden
- * from assistive tech; the hero copy already says the same.
+ * viewer looks when paused: tiles edge to edge, each with a stand-in frame and
+ * its name and offset in the corner, and one control bar under them.
+ * Decorative, so it is hidden from assistive tech; the hero copy already says
+ * the same.
+ *
+ * A tile shows a blurred screenshot from public/hero/ once `npm run hero:blur`
+ * has made one (it lists them in hero-images.json), else its drawn scene.
  */
 
 const MASTER = 768; // 12:48 on the master timeline
@@ -18,17 +24,14 @@ const DURATION = 2466; // 41:06
 
 export type HeroLabels = { tiles: [string, string, string, string]; auto: string };
 
+// Same order as HERO_SCENES; `name` is the screenshot's file name.
 const TILES = [
-  { offset: 0, tone: "from-zinc-800 to-zinc-900" },
-  { offset: -1.4, tone: "from-zinc-800/80 to-zinc-900" },
-  { offset: 3.2, tone: "from-zinc-800/70 to-zinc-900" },
-  { offset: 135, tone: "from-zinc-800/90 to-zinc-900" },
+  { name: "match", offset: 0 },
+  { name: "watch-along", offset: -1.4 },
+  { name: "other-angle", offset: 3.2 },
+  { name: "stats", offset: 135 },
 ];
-
-function localTime(seconds: number): string {
-  const tenth = Math.round((seconds % 1) * 10) % 10;
-  return `${formatClock(seconds)}.${tenth}`;
-}
+const PHOTO_TILES = new Set<string>(heroImages);
 
 export function HeroPreview({ labels }: { labels: HeroLabels }) {
   const progress = (MASTER / DURATION) * 100;
@@ -39,16 +42,26 @@ export function HeroPreview({ labels }: { labels: HeroLabels }) {
       className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950 shadow-2xl shadow-black/40"
     >
       <div className="grid grid-cols-2 gap-px bg-zinc-800">
-        {TILES.map((tile, index) => (
-          <div key={labels.tiles[index]} className={`relative aspect-video bg-gradient-to-b ${tile.tone}`}>
+        {HERO_SCENES.map((Scene, index) => (
+          <div key={labels.tiles[index]} className="relative aspect-video overflow-hidden bg-zinc-900">
+            {PHOTO_TILES.has(TILES[index].name) ? (
+              // Plain <img>: a small static file, and next/image is not set up for this deploy target.
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={`/hero/${TILES[index].name}.webp`}
+                alt=""
+                width={640}
+                height={360}
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+            ) : (
+              <Scene />
+            )}
             <span className="absolute left-2 top-2 flex max-w-[calc(100%-1rem)] items-center gap-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[11px]">
               <span className="truncate text-zinc-200">{labels.tiles[index]}</span>
               <span className="shrink-0 font-mono tabular-nums text-zinc-400">
-                {formatOffset(tile.offset)}
+                {formatOffset(TILES[index].offset)}
               </span>
-            </span>
-            <span className="absolute inset-0 flex items-center justify-center font-mono text-lg tabular-nums text-zinc-500 sm:text-2xl">
-              {localTime(MASTER + tile.offset)}
             </span>
           </div>
         ))}
