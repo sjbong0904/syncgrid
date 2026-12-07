@@ -135,6 +135,10 @@ export const GUIDES: Guide[] = [
       },
       {
         type: "tip",
+        text: "Pausing one video during Play all stops the master timeline at that moment, while the other videos keep playing. Their offsets grow until you pause them, so you can line them up against the paused one. Play the paused video again (or press Play all) and everything resumes with those offsets.",
+      },
+      {
+        type: "tip",
         text: "Twitch links with ?t=1h2m3s keep their timestamp. If the people sharing VODs with you include the timestamp of the reference moment, the videos arrive almost lined up.",
       },
       { type: "h2", text: "Mixing Twitch and YouTube" },
@@ -172,12 +176,12 @@ export const GUIDES: Guide[] = [
           "2 columns: the default for comparing two videos. Both get the same size.",
           "Focus left / right / top: one large main video plus smaller ones. Good for an original with several reactions, or a main broadcast with extra cameras.",
           "Single row: many videos in a strip. Works best on wide or ultrawide screens.",
-          "Custom: open Layout → Edit layout, drag tiles to move or swap them, and drag a corner to resize. Set the grid size with the Cols and Rows controls.",
+          "Anything else: every video works like a window. Drag the picture to move it and drag its edges or corners to resize it; videos can overlap. The title row at the top, the play button in the middle and the control bar at the bottom still belong to the player. Click a video to play or pause them all, and double-click it to fill the screen and again to restore. Hold Shift while resizing to keep 16:9. Pick a template to line everything up again.",
         ],
       },
       {
         type: "tip",
-        text: "Keep \"Keep 16:9\" turned on to avoid black bars around each video. Turn off the label & offset bar when you just want to watch, or press F for fullscreen, which hides everything but the videos.",
+        text: "Templates size every video at 16:9, so there are no black bars around them. Turn off the label & offset bar when you just want to watch, or press F for fullscreen, which hides everything but the videos.",
       },
       { type: "h2", text: "Ideas" },
       {

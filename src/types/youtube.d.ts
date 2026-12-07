@@ -20,6 +20,7 @@ export type YTPlayer = {
           suggestedQuality?: string;
         },
   ) => void;
+  cueVideoById: (options: { videoId: string; startSeconds?: number }) => void;
   getIframe: () => HTMLIFrameElement;
   destroy: () => void;
 };

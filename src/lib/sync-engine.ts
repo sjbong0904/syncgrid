@@ -1,5 +1,6 @@
 import { getPlayer } from "@/lib/player-registry";
 import type { MediaPlayer } from "@/lib/media";
+import { driftAction, offsetsAtResume, type PlayerSnapshot } from "@/lib/sync-rules";
 import {
   getMasterDuration,
   slotCanSeek,
@@ -17,6 +18,10 @@ let masterTimeAtStart = 0;
 let pauseHoldUntil = 0;
 let ignoreCaptureUntil = 0;
 const pauseRetryTimers: number[] = [];
+// Slots seen playing since the master last started; see driftAction.
+const playedThisRun = new Set<string>();
+// The slot whose pause stopped the master; playing it again resumes the master.
+let heldSlotId: string | null = null;
 
 function usableSlots(): Array<{ slot: Slot; player: MediaPlayer }> {
   const { slots } = useSessionStore.getState();
@@ -155,8 +160,53 @@ export function stopDriftLoop(): void {
   }
 }
 
+function snapshot(slotId: string, player: MediaPlayer): PlayerSnapshot {
+  const isPaused = player.isPaused();
+  if (!isPaused) playedThisRun.add(slotId);
+  return {
+    hasPlayedThisRun: playedThisRun.has(slotId),
+    isPaused,
+    currentTime: player.getCurrentTime(),
+    duration: player.getDuration(),
+  };
+}
+
+/**
+ * Stops the master where the given slot was paused and leaves the other
+ * players running on their own, as when they are played one by one.
+ */
+function stopMasterAt(slot: Slot, currentTime: number): void {
+  stopDriftLoop();
+  const { setPlaying, setMasterTime } = useSessionStore.getState();
+  setPlaying(false);
+  setMasterTime(Math.max(0, currentTime - slot.offset));
+  heldSlotId = slot.id;
+}
+
+/** Resumes the master from the held slot once the viewer plays it again. */
+function resumeFromHeld(slot: Slot, currentTime: number): void {
+  heldSlotId = null;
+  const masterTime = Math.max(0, currentTime - slot.offset);
+  const running = seekableSlots()
+    .filter((item) => item.slot.id !== slot.id)
+    .map(({ slot: other, player }) => ({
+      id: other.id,
+      currentTime: player.getCurrentTime(),
+      isPaused: player.isPaused(),
+    }));
+  const { setOffset, setMasterTime, setPlaying } = useSessionStore.getState();
+  for (const [id, offset] of Object.entries(offsetsAtResume(masterTime, running))) {
+    setOffset(id, offset);
+  }
+  ignoreOffsetCapture(1000);
+  setMasterTime(masterTime);
+  setPlaying(true);
+  startDriftLoop();
+}
+
 export function startDriftLoop(): void {
   stopDriftLoop();
+  playedThisRun.clear();
   masterStartedAt = performance.now();
   masterTimeAtStart = useSessionStore.getState().masterTime;
 
@@ -176,19 +226,27 @@ export function startDriftLoop(): void {
     setMasterTime(clamped);
 
     for (const { slot, player } of seekableSlots()) {
-      let actual = 0;
+      let state: PlayerSnapshot;
       try {
-        actual = player.getCurrentTime();
+        state = snapshot(slot.id, player);
       } catch {
         continue;
       }
+      const action = driftAction(state);
+      if (action === "stop-master") {
+        stopMasterAt(slot, state.currentTime);
+        return;
+      }
+      if (action === "leave") continue;
+      const actual = state.currentTime;
       const expected = clamped + slot.offset;
-      if (Math.abs(actual - expected) > DRIFT_THRESHOLD) {
-        try {
+      try {
+        if (Math.abs(actual - expected) > DRIFT_THRESHOLD) {
           player.seekTo(Math.max(0, expected));
-        } catch {
-          // Keep going; next tick can retry.
         }
+        if (action === "start") player.play();
+      } catch {
+        // Keep going; next tick can retry.
       }
     }
   }, DRIFT_INTERVAL_MS);
@@ -196,6 +254,7 @@ export function startDriftLoop(): void {
 
 export async function seekAllToMaster(thenPlay: boolean): Promise<void> {
   const { masterTime, playbackRate, setSyncing } = useSessionStore.getState();
+  heldSlotId = null;
   // Stop the running drift loop first; otherwise it keeps advancing the old
   // timeline while we wait for seeks and the new position gets overwritten.
   stopDriftLoop();
@@ -248,6 +307,7 @@ export async function playAll(): Promise<void> {
 }
 
 export function pauseAll(): void {
+  heldSlotId = null;
   stopDriftLoop();
   useSessionStore.getState().setPlaying(false);
   pauseAllPlayers();
@@ -298,12 +358,31 @@ function captureUserSeeks(): void {
     return;
   }
 
+  if (!isPlaying && heldSlotId !== null) {
+    const slot = useSessionStore.getState().slots.find((item) => item.id === heldSlotId);
+    const player = slot ? getPlayer(slot.id) : undefined;
+    if (!slot || !player) {
+      heldSlotId = null;
+    } else {
+      try {
+        if (!player.isPaused()) {
+          resumeFromHeld(slot, player.getCurrentTime());
+          return;
+        }
+      } catch {
+        // Not readable right now; check again on the next tick.
+      }
+    }
+  }
+
   const threshold = isPlaying ? 1.25 : 0.3;
 
   for (const { slot, player } of seekableSlots()) {
     if (slot.status !== "ready") continue;
     let current = 0;
     try {
+      // A paused player is the drift loop's to handle while the master plays.
+      if (isPlaying && snapshot(slot.id, player).isPaused) continue;
       current = player.getCurrentTime();
     } catch {
       continue;

@@ -1,4 +1,4 @@
-import { isPresetId } from "@/lib/layouts";
+import { FREE_SCALE, isPresetId } from "@/lib/layouts";
 import {
   buildShareSearch,
   decodeShareParams,
@@ -31,12 +31,16 @@ export function currentShareState(): SharedState {
     masterTime,
     playbackRate,
     layout:
-      layout.preset === "custom"
+      layout.preset === "free"
         ? {
-            preset: "custom",
-            cols: layout.cols,
-            rows: layout.rows,
-            rects: ordered.map((slot) => layout.rects[slot.id] ?? null),
+            preset: "free",
+            cols: FREE_SCALE,
+            rows: FREE_SCALE,
+            rects: ordered.map((slot) => {
+              const rect = layout.rects[slot.id];
+              const z = Math.max(0, layout.order.indexOf(slot.id));
+              return rect ? { ...rect, z } : null;
+            }),
           }
         : { preset: layout.preset, cols: 0, rows: 0, rects: [] },
   };
@@ -67,7 +71,9 @@ export function importSessionFromUrl(): boolean {
       ? null
       : layout.preset === "custom"
         ? { preset: "custom", cols: layout.cols, rows: layout.rows, rects: layout.rects }
-        : isPresetId(layout.preset)
+        : layout.preset === "free"
+          ? { preset: "free", rects: layout.rects }
+          : isPresetId(layout.preset)
           ? { preset: layout.preset }
           : null,
   });

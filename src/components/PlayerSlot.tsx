@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   enableIframeAutoplay,
   loadYouTubeAPI,
@@ -44,9 +44,11 @@ type PlayerSlotProps = {
   /** Flush tiles: no rounded corners / borders. */
   compact?: boolean;
   style?: CSSProperties;
+  /** Drawn over the video area, under the info chip (the drag surface). */
+  frame?: ReactNode;
 };
 
-export function PlayerSlot({ slot, chrome, compact, style }: PlayerSlotProps) {
+export function PlayerSlot({ slot, chrome, compact, style, frame }: PlayerSlotProps) {
   const [adjustOpen, setAdjustOpen] = useState(false);
   // The overlay chip is only on screen while paused, so everything in it shows.
   const pinned = adjustOpen || chrome === "overlay";
@@ -90,6 +92,7 @@ export function PlayerSlot({ slot, chrome, compact, style }: PlayerSlotProps) {
       host.appendChild(mount);
 
       let ytPlayer: YTPlayer | undefined;
+      let hasTriedLoading = false;
 
       const markReady = (target: YTPlayer) => {
         let duration = 0;
@@ -166,6 +169,26 @@ export function PlayerSlot({ slot, chrome, compact, style }: PlayerSlotProps) {
                 }
                 if (primingRef.current && paused) {
                   primingRef.current = false;
+                }
+
+                // Without autoplay permission the loaded video falls back to
+                // "unstarted" and stays black until clicked. Cueing it shows
+                // its thumbnail instead, and Play all starts it as usual.
+                if (buffering) hasTriedLoading = true;
+                if (
+                  primingRef.current &&
+                  hasTriedLoading &&
+                  event.data === YT_STATE.UNSTARTED
+                ) {
+                  primingRef.current = false;
+                  try {
+                    event.target.cueVideoById({
+                      videoId: slot.mediaId,
+                      startSeconds: startPosition(),
+                    });
+                  } catch {
+                    // The player keeps its black frame; a click still starts it.
+                  }
                 }
 
                 markReady(event.target);
@@ -343,9 +366,11 @@ export function PlayerSlot({ slot, chrome, compact, style }: PlayerSlotProps) {
         compact ? "" : "rounded-lg border border-zinc-800"
       }`}
       style={style}
+      data-tile-id={slot.id}
     >
       <div className="relative min-h-0 flex-1 bg-black">
         <div ref={hostRef} className="yt-host absolute inset-0" />
+        {frame}
         {slot.status === "loading" ? (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-black/70 text-sm text-zinc-400">
             Loading…

@@ -70,10 +70,6 @@ export function Viewer() {
 
       const state = useSessionStore.getState();
 
-      if (event.code === "Escape" && state.editMode) {
-        state.setEditMode(false);
-        return;
-      }
       if (event.code === "Space") {
         event.preventDefault();
         void playOrPauseAll();

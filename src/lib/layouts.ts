@@ -1,14 +1,25 @@
 /**
- * Grid layout model.
+ * Layout model.
  *
- * The stage is a `cols × rows` CSS grid. Every slot owns a rectangle of whole
- * cells. Presets generate rectangles; the editor lets users move / swap /
- * resize them freely ("custom"). Players are always rendered in a stable DOM
- * order and positioned via grid placement only, so rearranging never moves an
- * iframe in the DOM (which would reload it).
+ * Tiles behave like windows on a stage that fills the viewer: each one has a
+ * rect measured in FREE_SCALE units of the stage on both axes, may overlap the
+ * others, and `order` stacks them back to front.
+ *
+ * A layout is either a template (a preset id) or "free". Templates store no
+ * rects: they are laid out for the current stage size on every render, and
+ * `order` is the order the videos fill the template in. The first time a tile
+ * is moved or resized, the template's rects are frozen into a free layout.
+ *
+ * Players are always rendered in a stable DOM order and positioned with CSS
+ * only, so rearranging never moves an iframe in the DOM (which would reload it).
  */
 
-export const MAX_GRID = 12;
+export const FREE_SCALE = 10000;
+export const FREE_MIN_SIZE = 500;
+const FREE_NEW_TILE_SIZE = 4000;
+const FREE_CASCADE_START = 300;
+const FREE_CASCADE_STEP = 500;
+const VIDEO_ASPECT = 16 / 9;
 
 export type Rect = { x: number; y: number; w: number; h: number };
 
@@ -23,10 +34,16 @@ export type PresetId =
   | "focus-right"
   | "focus-top";
 
-export type LayoutPreset = PresetId | "custom";
+export type Layout = {
+  preset: PresetId | "free";
+  /** Only used by free layouts. */
+  rects: Record<string, Rect>;
+  /** Template fill order, or the free stacking order (last is in front). */
+  order: string[];
+};
 
+/** A preset expanded onto a `cols × rows` grid of 16:9 cells. */
 export type GridLayout = {
-  preset: LayoutPreset;
   cols: number;
   rows: number;
   rects: Record<string, Rect>;
@@ -50,12 +67,9 @@ export function isPresetId(value: string): value is PresetId {
   return PRESETS.some((preset) => preset.id === value);
 }
 
-export const EMPTY_LAYOUT: GridLayout = {
-  preset: "auto",
-  cols: 1,
-  rows: 1,
-  rects: {},
-};
+export const EMPTY_LAYOUT: Layout = { preset: "auto", rects: {}, order: [] };
+
+const MAX_GRID = 12;
 
 function clampInt(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
@@ -69,10 +83,7 @@ function autoColumns(count: number): number {
   return 4;
 }
 
-function gridFill(
-  ids: string[],
-  cols: number,
-): Pick<GridLayout, "cols" | "rows" | "rects"> {
+function gridFill(ids: string[], cols: number): GridLayout {
   const safeCols = clampInt(cols, 1, MAX_GRID);
   const rows = clampInt(Math.ceil(ids.length / safeCols), 1, MAX_GRID);
   const rects: Record<string, Rect> = {};
@@ -97,10 +108,7 @@ function focusShape(m: number): { k: number; strip: number } {
   return { k: Math.ceil(m / 3), strip: 3 };
 }
 
-function focusSide(
-  ids: string[],
-  side: "left" | "right",
-): Pick<GridLayout, "cols" | "rows" | "rects"> {
+function focusSide(ids: string[], side: "left" | "right"): GridLayout {
   const [main, ...others] = ids;
   const { k, strip } = focusShape(others.length);
   const rects: Record<string, Rect> = {};
@@ -118,7 +126,7 @@ function focusSide(
   return { cols: k + strip, rows: k, rects };
 }
 
-function focusTop(ids: string[]): Pick<GridLayout, "cols" | "rows" | "rects"> {
+function focusTop(ids: string[]): GridLayout {
   const [main, ...others] = ids;
   const { k, strip } = focusShape(others.length);
   const rects: Record<string, Rect> = {};
@@ -134,47 +142,123 @@ function focusTop(ids: string[]): Pick<GridLayout, "cols" | "rows" | "rects"> {
   return { cols: k, rows: k + strip, rects };
 }
 
-/** Builds a preset layout for the given slot ids (in visual order). */
+/** Expands a preset onto a grid for the given slot ids (in fill order). */
 export function buildPreset(preset: PresetId, ids: string[]): GridLayout {
-  if (ids.length === 0) return { ...EMPTY_LAYOUT, preset };
+  if (ids.length === 0) return { cols: 1, rows: 1, rects: {} };
   const n = ids.length;
-  let result: Pick<GridLayout, "cols" | "rows" | "rects">;
   switch (preset) {
     case "stack":
-      result = gridFill(ids, 1);
-      break;
+      return gridFill(ids, 1);
     case "row":
-      result = gridFill(ids, n);
-      break;
+      return gridFill(ids, n);
     case "cols-2":
-      result = gridFill(ids, Math.min(2, n));
-      break;
+      return gridFill(ids, Math.min(2, n));
     case "cols-3":
-      result = gridFill(ids, Math.min(3, n));
-      break;
+      return gridFill(ids, Math.min(3, n));
     case "cols-4":
-      result = gridFill(ids, Math.min(4, n));
-      break;
+      return gridFill(ids, Math.min(4, n));
     case "focus-left":
-      result = n < 2 ? gridFill(ids, 1) : focusSide(ids, "left");
-      break;
+      return n < 2 ? gridFill(ids, 1) : focusSide(ids, "left");
     case "focus-right":
-      result = n < 2 ? gridFill(ids, 1) : focusSide(ids, "right");
-      break;
+      return n < 2 ? gridFill(ids, 1) : focusSide(ids, "right");
     case "focus-top":
-      result = n < 2 ? gridFill(ids, 1) : focusTop(ids);
-      break;
+      return n < 2 ? gridFill(ids, 1) : focusTop(ids);
     default:
-      result = gridFill(ids, autoColumns(n));
+      return gridFill(ids, autoColumns(n));
   }
-  return { preset, ...result };
 }
 
-export function rectsOverlap(a: Rect, b: Rect): boolean {
-  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+/** Ids sorted by on-screen position (top-to-bottom, left-to-right). */
+export function visualOrder(ids: string[], rects: Record<string, Rect>): string[] {
+  const placed = ids.filter((id) => rects[id]);
+  const unplaced = ids.filter((id) => !rects[id]);
+  placed.sort((a, b) => rects[a].y - rects[b].y || rects[a].x - rects[b].x);
+  return [...placed, ...unplaced];
 }
 
-export function rectFits(rect: Rect, cols: number, rows: number): boolean {
+/** The slots in on-screen order, for numbering and share links. */
+export function layoutOrder(layout: Layout, ids: string[]): string[] {
+  if (layout.preset === "free") return visualOrder(ids, layout.rects);
+  return mergeOrder(layout.order, ids);
+}
+
+/** `order` without unknown or repeated ids, then any missing ids at the end. */
+function mergeOrder(order: string[], ids: string[]): string[] {
+  const known = new Set(ids);
+  const merged = order.filter(
+    (id, index) => known.has(id) && order.indexOf(id) === index,
+  );
+  for (const id of ids) {
+    if (!merged.includes(id)) merged.push(id);
+  }
+  return merged;
+}
+
+export type StageSize = {
+  width: number;
+  height: number;
+  /** Height of the info bar under each video, in pixels. */
+  chrome: number;
+  gap: number;
+};
+
+/**
+ * Lays a grid out on a stage: cells as large as fit with a 16:9 video (plus
+ * the info bar), centred. Rects come back in FREE_SCALE units, unrounded.
+ */
+export function gridRects(grid: GridLayout, stage: StageSize): Record<string, Rect> {
+  const { width, height, chrome, gap } = stage;
+  if (width <= 0 || height <= 0) return {};
+  const { cols, rows } = grid;
+  const cellW = Math.max(
+    0,
+    Math.min(
+      (width - (cols - 1) * gap) / cols,
+      ((height - (rows - 1) * gap) / rows - chrome) * VIDEO_ASPECT,
+    ),
+  );
+  const cellH = cellW / VIDEO_ASPECT + chrome;
+  const left = (width - (cols * cellW + (cols - 1) * gap)) / 2;
+  const top = (height - (rows * cellH + (rows - 1) * gap)) / 2;
+  const toX = (px: number) => (px / width) * FREE_SCALE;
+  const toY = (px: number) => (px / height) * FREE_SCALE;
+  const rects: Record<string, Rect> = {};
+  for (const [id, cell] of Object.entries(grid.rects)) {
+    rects[id] = {
+      x: toX(left + cell.x * (cellW + gap)),
+      y: toY(top + cell.y * (cellH + gap)),
+      w: toX(cell.w * cellW + (cell.w - 1) * gap),
+      h: toY(cell.h * cellH + (cell.h - 1) * gap),
+    };
+  }
+  return rects;
+}
+
+/** Rects of a template for the given stage. */
+export function templateRects(
+  preset: PresetId,
+  order: string[],
+  stage: StageSize,
+): Record<string, Rect> {
+  return gridRects(buildPreset(preset, order), stage);
+}
+
+function roundRect(rect: Rect): Rect {
+  const x = Math.min(FREE_SCALE - 1, Math.max(0, Math.round(rect.x)));
+  const y = Math.min(FREE_SCALE - 1, Math.max(0, Math.round(rect.y)));
+  const right = Math.min(FREE_SCALE, Math.max(x + 1, Math.round(rect.x + rect.w)));
+  const bottom = Math.min(FREE_SCALE, Math.max(y + 1, Math.round(rect.y + rect.h)));
+  return { x, y, w: right - x, h: bottom - y };
+}
+
+/** Whole-unit copies of rects that lie on the stage, as free layouts store them. */
+export function freezeRects(rects: Record<string, Rect>): Record<string, Rect> {
+  const frozen: Record<string, Rect> = {};
+  for (const [id, rect] of Object.entries(rects)) frozen[id] = roundRect(rect);
+  return frozen;
+}
+
+export function freeRectFits(rect: Rect): boolean {
   return (
     Number.isInteger(rect.x) &&
     Number.isInteger(rect.y) &&
@@ -184,127 +268,200 @@ export function rectFits(rect: Rect, cols: number, rows: number): boolean {
     rect.y >= 0 &&
     rect.w >= 1 &&
     rect.h >= 1 &&
-    rect.x + rect.w <= cols &&
-    rect.y + rect.h <= rows
+    rect.x + rect.w <= FREE_SCALE &&
+    rect.y + rect.h <= FREE_SCALE
   );
 }
 
-/** True when `rect` fits the grid and overlaps no other tile (except `ignore`). */
-export function canPlace(
-  layout: GridLayout,
-  rect: Rect,
-  ignore: string[] = [],
-): boolean {
-  if (!rectFits(rect, layout.cols, layout.rows)) return false;
-  return Object.entries(layout.rects).every(
-    ([id, other]) => ignore.includes(id) || !rectsOverlap(rect, other),
+/** Where a tile without a saved rect lands: cascading down-right. */
+function cascadeRect(index: number): Rect {
+  const offset = Math.min(
+    FREE_SCALE - FREE_NEW_TILE_SIZE,
+    FREE_CASCADE_START + index * FREE_CASCADE_STEP,
   );
-}
-
-function findFreeCell(layout: GridLayout): Rect | null {
-  for (let y = 0; y < layout.rows; y += 1) {
-    for (let x = 0; x < layout.cols; x += 1) {
-      const rect = { x, y, w: 1, h: 1 };
-      if (canPlace(layout, rect)) return rect;
-    }
-  }
-  return null;
-}
-
-/** Ids sorted by on-screen position (top-to-bottom, left-to-right). */
-export function visualOrder(ids: string[], layout: GridLayout): string[] {
-  const placed = ids.filter((id) => layout.rects[id]);
-  const unplaced = ids.filter((id) => !layout.rects[id]);
-  placed.sort((a, b) => {
-    const ra = layout.rects[a];
-    const rb = layout.rects[b];
-    return ra.y - rb.y || ra.x - rb.x;
-  });
-  return [...placed, ...unplaced];
+  return { x: offset, y: offset, w: FREE_NEW_TILE_SIZE, h: FREE_NEW_TILE_SIZE };
 }
 
 /**
- * Makes `layout` valid for `ids`: drops rects for unknown ids, discards rects
- * that are out of bounds or overlapping, and places tiles without a rect into
- * free cells (growing the grid when needed). Preset layouts are simply rebuilt.
+ * Makes `layout` valid for `ids`: drops unknown ids, keeps every id in
+ * `order` once, and gives free tiles without a valid rect a new one.
  */
-export function reconcileLayout(layout: GridLayout, ids: string[]): GridLayout {
-  if (layout.preset !== "custom") {
-    return buildPreset(layout.preset, visualOrder(ids, layout));
-  }
-  if (ids.length === 0) return { ...EMPTY_LAYOUT };
-
-  const next: GridLayout = {
-    preset: "custom",
-    cols: clampInt(layout.cols, 1, MAX_GRID),
-    rows: clampInt(layout.rows, 1, MAX_GRID),
-    rects: {},
-  };
-  const pending: string[] = [];
-  for (const id of visualOrder(ids, layout)) {
-    const rect = layout.rects[id];
-    if (rect && canPlace(next, rect)) {
-      next.rects[id] = { ...rect };
-    } else {
-      pending.push(id);
-    }
-  }
-  for (const id of pending) {
-    let cell = findFreeCell(next);
-    while (!cell) {
-      if (next.rows < MAX_GRID) next.rows += 1;
-      else if (next.cols < MAX_GRID) next.cols += 1;
-      else break;
-      cell = findFreeCell(next);
-    }
-    if (!cell) {
-      // Grid is completely full at the maximum size; fall back to auto.
-      return buildPreset("auto", ids);
-    }
-    next.rects[id] = cell;
-  }
-  return next;
-}
-
-/** Shrinks/expands the grid; tiles that no longer fit are clamped or re-placed. */
-export function resizeGrid(
-  layout: GridLayout,
-  ids: string[],
-  cols: number,
-  rows: number,
-): GridLayout {
-  const nextCols = clampInt(cols, 1, MAX_GRID);
-  const nextRows = clampInt(rows, 1, MAX_GRID);
+export function reconcileLayout(layout: Layout, ids: string[]): Layout {
+  const order = mergeOrder(layout.order, ids);
+  if (layout.preset !== "free") return { preset: layout.preset, rects: {}, order };
   const rects: Record<string, Rect> = {};
-  for (const [id, rect] of Object.entries(layout.rects)) {
-    const x = Math.min(rect.x, nextCols - 1);
-    const y = Math.min(rect.y, nextRows - 1);
-    rects[id] = {
-      x,
-      y,
-      w: Math.max(1, Math.min(rect.w, nextCols - x)),
-      h: Math.max(1, Math.min(rect.h, nextRows - y)),
-    };
-  }
-  return reconcileLayout(
-    { preset: "custom", cols: nextCols, rows: nextRows, rects },
-    ids,
+  ids.forEach((id, index) => {
+    const rect = layout.rects[id];
+    rects[id] = rect && freeRectFits(rect) ? { ...rect } : cascadeRect(index);
+  });
+  return { preset: "free", rects, order };
+}
+
+/**
+ * Turns a custom grid from an older version (saved session or share link)
+ * into a free layout that looks the same on a 16:9 stage.
+ */
+export function legacyGridToFree(grid: GridLayout, ids: string[]): Layout {
+  const cols = clampInt(grid.cols, 1, MAX_GRID);
+  const rows = clampInt(grid.rows, 1, MAX_GRID);
+  const known = Object.fromEntries(
+    Object.entries(grid.rects).filter(([id]) => ids.includes(id)),
   );
+  const rects = freezeRects(
+    gridRects({ cols, rows, rects: known }, { width: 16, height: 9, chrome: 0, gap: 0 }),
+  );
+  return reconcileLayout({ preset: "free", rects, order: visualOrder(ids, known) }, ids);
 }
 
-/** Removes empty trailing rows/columns. */
-export function trimGrid(layout: GridLayout): GridLayout {
-  const rects = Object.values(layout.rects);
-  if (rects.length === 0) return layout;
-  const cols = Math.max(...rects.map((r) => r.x + r.w));
-  const rows = Math.max(...rects.map((r) => r.y + r.h));
-  return { ...layout, cols, rows };
+/** Moves `id` to the front of a free layout. */
+export function bringToFront(layout: Layout, id: string): Layout {
+  if (layout.preset !== "free" || layout.order[layout.order.length - 1] === id) {
+    return layout;
+  }
+  return { ...layout, order: [...layout.order.filter((item) => item !== id), id] };
 }
 
-export function gridPlacement(rect: Rect | undefined) {
+export function tilePlacement(rect: Rect | undefined, zIndex: number) {
   if (!rect) return { display: "none" } as const;
+  const percent = (value: number) => `${(value / FREE_SCALE) * 100}%`;
   return {
-    gridColumn: `${rect.x + 1} / span ${rect.w}`,
-    gridRow: `${rect.y + 1} / span ${rect.h}`,
-  };
+    position: "absolute",
+    left: percent(rect.x),
+    top: percent(rect.y),
+    width: percent(rect.w),
+    height: percent(rect.h),
+    zIndex,
+  } as const;
+}
+
+// --- Dragging ---------------------------------------------------------------
+
+export type FreeHandle = "move" | "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
+
+export const RESIZE_HANDLES: Exclude<FreeHandle, "move">[] = [
+  "n",
+  "s",
+  "e",
+  "w",
+  "ne",
+  "nw",
+  "se",
+  "sw",
+];
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function snapTargets(others: Rect[], axis: "x" | "y"): number[] {
+  const targets = [0, FREE_SCALE];
+  for (const rect of others) {
+    const start = axis === "x" ? rect.x : rect.y;
+    const size = axis === "x" ? rect.w : rect.h;
+    targets.push(start, start + size);
+  }
+  return targets;
+}
+
+/** Smallest shift that puts one of `values` on a target, or 0 when none is near. */
+function nearestSnap(values: number[], targets: number[], threshold: number): number {
+  let best: number | null = null;
+  for (const value of values) {
+    for (const target of targets) {
+      const delta = target - value;
+      if (Math.abs(delta) <= threshold && (best === null || Math.abs(delta) < Math.abs(best))) {
+        best = delta;
+      }
+    }
+  }
+  return best ?? 0;
+}
+
+export type FreeDragInput = {
+  handle: FreeHandle;
+  origin: Rect;
+  /** Pointer movement since the drag started, in FREE_SCALE units. */
+  dx: number;
+  dy: number;
+  /** Other tiles, whose edges the dragged edges snap to. */
+  others: Rect[];
+  /** Snap distance per axis in units, or null to turn snapping off. */
+  snap: { x: number; y: number } | null;
+  /** Keep the video area 16:9 while resizing. */
+  lockAspect: boolean;
+  /** Stage width divided by stage height, in pixels. */
+  stageAspect: number;
+  /** Height of the tile info bar in units, kept outside the 16:9 area. */
+  chrome: number;
+};
+
+/** The rect a tile gets for one pointer position while it is dragged. */
+export function applyFreeDrag(input: FreeDragInput): Rect {
+  const { handle, origin, dx, dy, others, snap, lockAspect, stageAspect, chrome } = input;
+
+  if (handle === "move") {
+    let x = clamp(origin.x + dx, 0, FREE_SCALE - origin.w);
+    let y = clamp(origin.y + dy, 0, FREE_SCALE - origin.h);
+    if (snap) {
+      x += nearestSnap([x, x + origin.w], snapTargets(others, "x"), snap.x);
+      y += nearestSnap([y, y + origin.h], snapTargets(others, "y"), snap.y);
+      x = clamp(x, 0, FREE_SCALE - origin.w);
+      y = clamp(y, 0, FREE_SCALE - origin.h);
+    }
+    return { x: Math.round(x), y: Math.round(y), w: origin.w, h: origin.h };
+  }
+
+  const movesW = handle.includes("w");
+  const movesE = handle.includes("e");
+  const movesN = handle.includes("n");
+  const movesS = handle.includes("s");
+  let left = origin.x;
+  let right = origin.x + origin.w;
+  let top = origin.y;
+  let bottom = origin.y + origin.h;
+
+  if (movesW) left = clamp(left + dx, 0, right - FREE_MIN_SIZE);
+  if (movesE) right = clamp(right + dx, left + FREE_MIN_SIZE, FREE_SCALE);
+  if (movesN) top = clamp(top + dy, 0, bottom - FREE_MIN_SIZE);
+  if (movesS) bottom = clamp(bottom + dy, top + FREE_MIN_SIZE, FREE_SCALE);
+
+  if (snap) {
+    const xTargets = snapTargets(others, "x");
+    const yTargets = snapTargets(others, "y");
+    if (movesW) left = clamp(left + nearestSnap([left], xTargets, snap.x), 0, right - FREE_MIN_SIZE);
+    if (movesE) right = clamp(right + nearestSnap([right], xTargets, snap.x), left + FREE_MIN_SIZE, FREE_SCALE);
+    if (movesN) top = clamp(top + nearestSnap([top], yTargets, snap.y), 0, bottom - FREE_MIN_SIZE);
+    if (movesS) bottom = clamp(bottom + nearestSnap([bottom], yTargets, snap.y), top + FREE_MIN_SIZE, FREE_SCALE);
+  }
+
+  if (lockAspect) {
+    // Units are a share of the stage on each axis, so a 16:9 video is
+    // h = w × (stage width / stage height) × 9/16 units tall, plus the bar.
+    const heightPerWidth = stageAspect / VIDEO_ASPECT;
+    const isWidthDriven = movesW || movesE;
+    let w = right - left;
+    let h = bottom - top;
+    if (isWidthDriven) h = w * heightPerWidth + chrome;
+    else w = (h - chrome) / heightPerWidth;
+    const maxW = movesW ? right : FREE_SCALE - left;
+    const maxH = movesN ? bottom : FREE_SCALE - top;
+    if (w > maxW) {
+      w = maxW;
+      h = w * heightPerWidth + chrome;
+    }
+    if (h > maxH) {
+      h = maxH;
+      w = (h - chrome) / heightPerWidth;
+    }
+    w = Math.max(FREE_MIN_SIZE, w);
+    h = Math.max(FREE_MIN_SIZE, h);
+    if (movesW) left = right - w;
+    else right = left + w;
+    if (movesN) top = bottom - h;
+    else bottom = top + h;
+  }
+
+  const x = Math.round(left);
+  const y = Math.round(top);
+  return { x, y, w: Math.round(right) - x, h: Math.round(bottom) - y };
 }

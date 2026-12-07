@@ -10,7 +10,7 @@ import {
   PlayIcon,
   SpinnerIcon,
 } from "@/components/ControlIcons";
-import { LayoutPanel, Stepper } from "@/components/LayoutPanel";
+import { LayoutPanel } from "@/components/LayoutPanel";
 import { formatClock } from "@/lib/time";
 import {
   applyPlaybackRateToAll,
@@ -43,7 +43,6 @@ export function MasterControls({
   const isSyncing = useSessionStore((state) => state.isSyncing);
   const playbackRate = useSessionStore((state) => state.playbackRate);
   const layoutPreset = useSessionStore((state) => state.layout.preset);
-  const editMode = useSessionStore((state) => state.editMode);
   const setMasterTime = useSessionStore((state) => state.setMasterTime);
   const setPlaybackRate = useSessionStore((state) => state.setPlaybackRate);
   const duration = useMemo(() => getMasterDuration(slots), [slots]);
@@ -85,7 +84,7 @@ export function MasterControls({
   // like a normal video player. Any pointer or key input brings it back.
   const [idle, setIdle] = useState(false);
   const canAutoHide =
-    isFullscreen && isPlaying && !layoutOpen && !menuOpen && !editMode && scrub === null;
+    isFullscreen && isPlaying && !layoutOpen && !menuOpen && scrub === null;
   useEffect(() => {
     if (!canAutoHide) return;
     let timer = window.setTimeout(() => setIdle(true), IDLE_MS);
@@ -110,8 +109,8 @@ export function MasterControls({
   if (slots.length === 0) return null;
 
   const presetLabel =
-    layoutPreset === "custom"
-      ? "Custom"
+    layoutPreset === "free"
+      ? "Free"
       : PRESETS.find((preset) => preset.id === layoutPreset)?.label ?? "Auto";
   const playLabel = isSyncing ? "Syncing…" : isPlaying ? "Pause all" : "Play all";
 
@@ -125,8 +124,6 @@ export function MasterControls({
           : "relative z-50 border-t border-zinc-800 bg-zinc-950"
       }
     >
-      {editMode ? <EditToolbar /> : null}
-
       {/* One row on wider screens; on phones the timeline takes its own row on top. */}
       <div className="flex flex-wrap items-center gap-x-1 gap-y-2 px-3 py-2 sm:flex-nowrap">
         <button
@@ -221,44 +218,6 @@ export function MasterControls({
 
         <MoreMenu open={menuOpen} setOpen={setMenuOpen} />
       </div>
-    </div>
-  );
-}
-
-/** Shown above the bar while editing the layout: grid size and the way out. */
-function EditToolbar() {
-  const layout = useSessionStore((state) => state.layout);
-  const setGridSize = useSessionStore((state) => state.setGridSize);
-  const trimLayout = useSessionStore((state) => state.trimLayout);
-  const setEditMode = useSessionStore((state) => state.setEditMode);
-
-  return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-zinc-800 px-3 py-2">
-      <p className="text-xs text-zinc-300">
-        <span className="font-medium text-zinc-100">Editing layout</span>
-        <span className="hidden text-zinc-400 md:inline">
-          {" "}
-          · Drag a tile to move or swap it, drag its corner to resize
-        </span>
-      </p>
-      <Stepper label="Cols" value={layout.cols} onChange={(cols) => setGridSize(cols, layout.rows)} />
-      <Stepper label="Rows" value={layout.rows} onChange={(rows) => setGridSize(layout.cols, rows)} />
-      <button
-        type="button"
-        onClick={trimLayout}
-        disabled={layout.preset !== "custom"}
-        title="Remove empty columns on the right and rows at the bottom"
-        className="text-xs text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
-      >
-        Trim empty
-      </button>
-      <button
-        type="button"
-        onClick={() => setEditMode(false)}
-        className="ml-auto inline-flex h-8 items-center rounded-md bg-zinc-100 px-3 text-sm font-medium text-zinc-950 hover:bg-white"
-      >
-        Done editing
-      </button>
     </div>
   );
 }
