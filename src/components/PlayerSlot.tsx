@@ -92,6 +92,7 @@ export function PlayerSlot({ slot, chrome, compact, style, frame }: PlayerSlotPr
       host.appendChild(mount);
 
       let ytPlayer: YTPlayer | undefined;
+      let hasTriedLoading = false;
 
       const markReady = (target: YTPlayer) => {
         let duration = 0;
@@ -168,6 +169,26 @@ export function PlayerSlot({ slot, chrome, compact, style, frame }: PlayerSlotPr
                 }
                 if (primingRef.current && paused) {
                   primingRef.current = false;
+                }
+
+                // Without autoplay permission the loaded video falls back to
+                // "unstarted" and stays black until clicked. Cueing it shows
+                // its thumbnail instead, and Play all starts it as usual.
+                if (buffering) hasTriedLoading = true;
+                if (
+                  primingRef.current &&
+                  hasTriedLoading &&
+                  event.data === YT_STATE.UNSTARTED
+                ) {
+                  primingRef.current = false;
+                  try {
+                    event.target.cueVideoById({
+                      videoId: slot.mediaId,
+                      startSeconds: startPosition(),
+                    });
+                  } catch {
+                    // The player keeps its black frame; a click still starts it.
+                  }
                 }
 
                 markReady(event.target);
