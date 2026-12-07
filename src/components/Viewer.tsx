@@ -6,6 +6,7 @@ import { AddVideoForm } from "@/components/AddVideoForm";
 import { MasterControls } from "@/components/MasterControls";
 import { PlayerGrid } from "@/components/PlayerGrid";
 import { RemovedToast } from "@/components/RemovedToast";
+import { SyncGridMark } from "@/components/SyncGridMark";
 import { isFullscreenElement, toggleFullscreen } from "@/lib/fullscreen";
 import { importSessionFromUrl, startUrlSync } from "@/lib/share-sync";
 import {
@@ -114,7 +115,8 @@ export function Viewer() {
     <div className="flex h-dvh flex-col overflow-hidden bg-zinc-950 text-zinc-100">
       <header className="flex items-start gap-3 border-b border-zinc-800 px-3 py-2">
         <Link href="/" className="hidden shrink-0 pt-2 sm:block" title="SyncGrid home">
-          <p className="text-sm font-semibold tracking-tight text-zinc-50">
+          <p className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-zinc-50">
+            <SyncGridMark className="h-4 w-4" />
             SyncGrid
           </p>
         </Link>
