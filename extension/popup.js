@@ -1,6 +1,6 @@
 import { isVideoPage, sourceUrl } from "./config.js";
 
-const TILES_KEY = "tilesByTab";
+const VIEWERS_KEY = "viewersByTab";
 
 const addButton = document.getElementById("add");
 const goButton = document.getElementById("go");
@@ -17,8 +17,10 @@ function showCount({ hasViewer, count }) {
   countLabel.textContent = hasViewer ? `${count} ${count === 1 ? "video" : "videos"}` : "";
 }
 
+const UNREACHABLE = "Couldn't reach SyncGrid. Try again.";
+
 function describe(result) {
-  if (!result || result.error) return "Couldn't reach SyncGrid. Try again.";
+  if (!result || result.error) return UNREACHABLE;
   if (result.status === "opening") return "Added. SyncGrid is opening in the background.";
   if (result.status === "queued") return "Added. SyncGrid will pick it up in a moment.";
   if (result.added > 0) return "Added.";
@@ -59,7 +61,9 @@ function renderTile(tile, details) {
   remove.setAttribute("aria-label", `Remove ${details.title} from SyncGrid`);
   remove.addEventListener("click", async () => {
     remove.disabled = true;
-    const result = await chrome.runtime.sendMessage({ type: "remove", tileId: tile.id });
+    const result = await chrome.runtime
+      .sendMessage({ type: "remove", tileId: tile.id })
+      .catch((error) => ({ error: String(error) }));
     if (result?.error) {
       statusLabel.textContent = "Couldn't remove it. Try again in SyncGrid.";
       remove.disabled = false;
@@ -96,34 +100,50 @@ async function showTiles(tiles) {
 }
 
 async function refresh() {
-  const state = await chrome.runtime.sendMessage({ type: "state" });
-  showCount({ ...state, count: state.tiles?.length ?? state.count });
-  await showTiles(state.tiles);
+  try {
+    const state = await chrome.runtime.sendMessage({ type: "state" });
+    showCount(state);
+    await showTiles(state.tiles);
+  } catch (error) {
+    console.warn("SyncGrid: could not load the viewer state", error);
+    statusLabel.textContent = UNREACHABLE;
+  }
 }
 
 const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 const canAdd = isVideoPage(tab?.url);
 addButton.disabled = !canAdd;
 if (!canAdd) statusLabel.textContent = "Open a YouTube or Twitch video to add it.";
-await refresh();
-
-chrome.storage.session.onChanged.addListener((changes) => {
-  if (changes[TILES_KEY]) void refresh();
-});
 
 addButton.addEventListener("click", async () => {
   addButton.disabled = true;
-  const result = await chrome.runtime.sendMessage({
-    type: "add",
-    urls: [tab.url],
-    sourceTabId: tab.id,
-  });
-  statusLabel.textContent = describe(result);
-  if (result?.count !== undefined) showCount({ hasViewer: true, count: result.count });
-  addButton.disabled = false;
+  try {
+    const result = await chrome.runtime.sendMessage({
+      type: "add",
+      urls: [tab.url],
+      sourceTabId: tab.id,
+    });
+    statusLabel.textContent = describe(result);
+  } catch (error) {
+    console.warn("SyncGrid: could not add the video", error);
+    statusLabel.textContent = describe(null);
+  } finally {
+    addButton.disabled = false;
+  }
 });
 
 goButton.addEventListener("click", async () => {
-  await chrome.runtime.sendMessage({ type: "go" });
-  window.close();
+  try {
+    await chrome.runtime.sendMessage({ type: "go" });
+    window.close();
+  } catch (error) {
+    console.warn("SyncGrid: could not open the viewer", error);
+    statusLabel.textContent = UNREACHABLE;
+  }
 });
+
+chrome.storage.session.onChanged.addListener((changes) => {
+  if (changes[VIEWERS_KEY]) void refresh();
+});
+
+await refresh();

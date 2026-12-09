@@ -4,8 +4,9 @@ Adds YouTube and Twitch videos to the SyncGrid viewer without leaving the page.
 
 - **Add:** the SyncGrid button in front of the like button on YouTube video pages, the right-click menu on video links and pages, the toolbar popup, or `Alt+Shift+S`.
 - **Where it goes:** the most recently used viewer tab. With none open, a viewer opens in a background tab next to the current one, so the current tab keeps focus.
+- **Result:** a toast at the bottom left of the YouTube or Twitch tab says whether the video was added, was already there, or could not be played (`content-toast.js`). Tabs opened before the extension was installed or updated get the toast script when they first need it.
 - **Go:** the toast's Go button and the popup's "Go to SyncGrid" only switch to the viewer tab.
-- The toolbar badge shows how many videos the viewer holds.
+- The toolbar badge and the popup show how many videos the most recently used viewer tab holds. Each viewer tab's count is kept separately, so closing or switching tabs updates the badge.
 - **List:** the popup lists the viewer's videos in grid order with a thumbnail, title and channel. Click a row to open the video on YouTube or Twitch; its × button removes it from the viewer.
 
 ## How it talks to the viewer

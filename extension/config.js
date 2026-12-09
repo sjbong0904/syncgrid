@@ -30,11 +30,37 @@ export const VIDEO_PAGE_PATTERNS = [
 ];
 
 const YOUTUBE_PAGE = /^https:\/\/(www\.|m\.)?youtube\.com\/(watch\?|shorts\/|live\/)|^https:\/\/youtu\.be\/./;
-const TWITCH_PAGE = /^https:\/\/(www\.)?twitch\.tv\/(videos\/\d+|[a-z0-9_]{3,25}(\/?$|\/?\?))/i;
+const TWITCH_VIDEO_PAGE = /^https:\/\/(www\.)?twitch\.tv\/videos\/\d+/i;
+const TWITCH_CHANNEL_PAGE = /^https:\/\/(www\.)?twitch\.tv\/([a-z0-9_]{3,25})\/?(?:[?#]|$)/i;
+// Twitch pages that look like a channel but are not. Same list as RESERVED in
+// src/lib/twitch.ts, so the popup offers only what the viewer accepts.
+const TWITCH_RESERVED = new Set([
+  "videos",
+  "directory",
+  "downloads",
+  "jobs",
+  "settings",
+  "subscriptions",
+  "inventory",
+  "wallet",
+  "p",
+  "popout",
+  "embed",
+  "login",
+  "signup",
+  "search",
+  "turbo",
+]);
+
+function isTwitchPage(url) {
+  if (TWITCH_VIDEO_PAGE.test(url)) return true;
+  const channel = url.match(TWITCH_CHANNEL_PAGE)?.[2];
+  return Boolean(channel) && !TWITCH_RESERVED.has(channel.toLowerCase());
+}
 
 /** Rough check for the popup; the viewer does the real parsing. */
 export function isVideoPage(url) {
-  return typeof url === "string" && (YOUTUBE_PAGE.test(url) || TWITCH_PAGE.test(url));
+  return typeof url === "string" && (YOUTUBE_PAGE.test(url) || isTwitchPage(url));
 }
 
 const YOUTUBE_ID = /(?:[?&]v=|youtu\.be\/|\/shorts\/|\/live\/)([\w-]{11})/;
