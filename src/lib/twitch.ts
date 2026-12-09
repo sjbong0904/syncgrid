@@ -215,15 +215,51 @@ export function createTwitchPlayer(
   return new window.Twitch.Player(elementId, options);
 }
 
+/**
+ * Twitch ignores play() while anything is drawn over its player, and it
+ * learns that the cover is gone only a moment later: a player that was under
+ * the paused tile chip can start, then pause itself up to a second or more
+ * after the chip went away. So for a while after play() the player is checked
+ * and started again whenever it is found paused.
+ */
+const PLAY_WATCH_MS = 5000;
+const PLAY_CHECK_MS = 250;
+
 export function wrapTwitchPlayer(
   player: TwitchPlayer,
   kind: "vod" | "live",
+  { onPlayRefused }: { onPlayRefused?: () => void } = {},
 ): import("@/lib/media").MediaPlayer {
+  let watchTimer: number | undefined;
+  const cancelRetries = () => {
+    window.clearInterval(watchTimer);
+    watchTimer = undefined;
+  };
   return {
     provider: "twitch",
     canSeek: kind === "vod",
-    play: () => player.play(),
-    pause: () => player.pause(),
+    play: () => {
+      player.play();
+      // Drift retries must leave the original deadline in place.
+      if (watchTimer !== undefined) return;
+      const watchUntil = Date.now() + PLAY_WATCH_MS;
+      watchTimer = window.setInterval(() => {
+        const hasWatchEnded = Date.now() >= watchUntil;
+        if (hasWatchEnded) cancelRetries();
+        try {
+          if (!player.isPaused()) return;
+          if (!hasWatchEnded) player.play();
+        } catch {
+          // An unreadable player state cannot confirm a refusal.
+          return;
+        }
+        if (hasWatchEnded) onPlayRefused?.();
+      }, PLAY_CHECK_MS);
+    },
+    pause: () => {
+      cancelRetries();
+      player.pause();
+    },
     seekTo: (seconds) => {
       if (kind !== "vod") return;
       try {
@@ -261,6 +297,7 @@ export function wrapTwitchPlayer(
       }
     },
     destroy: () => {
+      cancelRetries();
       // Twitch Player has no destroy(); clear DOM externally.
     },
   };

@@ -10,16 +10,18 @@ import {
 import { PlayerSlot, TILE_CHROME_HEIGHT, type TileChrome } from "@/components/PlayerSlot";
 import {
   DragSurface,
-  HANDLE_CURSOR,
   ResizeFrame,
   useRaiseOnPlayerFocus,
   useTileDrag,
 } from "@/components/TileFrame";
 import { templateRects, tilePlacement, type FreeHandle } from "@/lib/layouts";
+import type { ChatChannel } from "@/lib/twitch-chat";
 import { useSessionStore } from "@/store/session";
 
 type PlayerGridProps = {
   isFullscreen: boolean;
+  /** Twitch live channels, each with the colour its tiles and chat share. */
+  chatChannels: ChatChannel[];
 };
 
 /** Size of an element given through the returned callback ref. */
@@ -57,7 +59,7 @@ function useCanHover() {
   );
 }
 
-export function PlayerGrid({ isFullscreen }: PlayerGridProps) {
+export function PlayerGrid({ isFullscreen, chatChannels }: PlayerGridProps) {
   const slots = useSessionStore((state) => state.slots);
   const layout = useSessionStore((state) => state.layout);
   const showTileInfo = useSessionStore((state) => state.showTileInfo);
@@ -153,22 +155,13 @@ export function PlayerGrid({ isFullscreen }: PlayerGridProps) {
                 // Free windows keep a border so overlapping videos stay apart.
                 compact={flush && !isFree}
                 style={placement}
+                chatChannel={chatChannels.find((channel) => channel.slotIds.includes(slot.id))}
                 frame={<DragSurface onStart={onStart} />}
               />
               <ResizeFrame style={placement} onStart={onStart} />
             </Fragment>
           );
         })}
-
-        {drag ? (
-          // Covers the players from the moment a handle is pressed: once the
-          // pointer is over an iframe, its events never reach this page.
-          <div
-            aria-hidden
-            className="fixed inset-0 z-[100]"
-            style={{ cursor: HANDLE_CURSOR[drag.handle] }}
-          />
-        ) : null}
       </div>
     </div>
   );

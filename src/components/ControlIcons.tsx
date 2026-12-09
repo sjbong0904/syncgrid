@@ -61,6 +61,50 @@ export function LayoutIcon({ className }: IconProps) {
   );
 }
 
+export function ChatIcon({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <path d="M4 5h16v11H9l-5 4V5Z" />
+    </Svg>
+  );
+}
+
+export function EmoteIcon({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" />
+      <path d="M9 9.5h.01M15 9.5h.01" />
+    </Svg>
+  );
+}
+
+/**
+ * Twitch's Glitch mark. Twitch's trademark guidelines forbid recolouring it,
+ * so it is always drawn black (an official variant); callers colour what is
+ * behind it instead.
+ */
+export function TwitchGlitchIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="#000" className={className ?? "size-4"}>
+      <path d="M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0 1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714Z" />
+    </svg>
+  );
+}
+
+/** YouTube's full-color mark in its original #FF0000 variant. */
+export function YouTubeIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 28.57 20" aria-hidden="true" className={className ?? "size-4"}>
+      <path
+        fill="#FF0000"
+        d="M27.9727 3.12324C27.6435 1.89323 26.6768 0.926623 25.4468 0.597366C23.2197 0 14.285 0 14.285 0S5.35042 0 3.12323 0.597366C1.89323 0.926623 0.926623 1.89323 0.597366 3.12324C0 5.35042 0 10 0 10S0 14.6496 0.597366 16.8768C0.926623 18.1068 1.89323 19.0734 3.12323 19.4026C5.35042 20 14.285 20 14.285 20S23.2197 20 25.4468 19.4026C26.6768 19.0734 27.6435 18.1068 27.9727 16.8768C28.5701 14.6496 28.5701 10 28.5701 10S28.5677 5.35042 27.9727 3.12324Z"
+      />
+      <path fill="#FFFFFF" d="M11.4253 14.2854 18.8477 10.0004 11.4253 5.71533Z" />
+    </svg>
+  );
+}
+
 export function MoreIcon({ className }: IconProps) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" className={className ?? "size-4"}>

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ChatIcon,
   ExitFullscreenIcon,
   FullscreenIcon,
   LayoutIcon,
@@ -31,11 +32,18 @@ const IDLE_MS = 2500;
 type MasterControlsProps = {
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
+  /** A Twitch live tile is on the grid, so there is chat to show. */
+  hasChat: boolean;
+  isChatOpen: boolean;
+  onToggleChat: () => void;
 };
 
 export function MasterControls({
   isFullscreen,
   onToggleFullscreen,
+  hasChat,
+  isChatOpen,
+  onToggleChat,
 }: MasterControlsProps) {
   const slots = useSessionStore((state) => state.slots);
   const masterTime = useSessionStore((state) => state.masterTime);
@@ -121,7 +129,7 @@ export function MasterControls({
           ? `fixed inset-x-0 bottom-0 z-50 border-t border-zinc-800/80 bg-zinc-950/90 backdrop-blur transition-opacity duration-300 ${
               hidden ? "pointer-events-none opacity-0" : "opacity-100"
             }`
-          : "relative z-50 border-t border-zinc-800 bg-zinc-950"
+          : "relative z-50 shrink-0 border-t border-zinc-800 bg-zinc-950"
       }
     >
       {/* One row on wider screens; on phones the timeline takes its own row on top. */}
@@ -205,6 +213,19 @@ export function MasterControls({
           </button>
           {layoutOpen ? <LayoutPanel onClose={closeLayout} /> : null}
         </div>
+
+        {hasChat ? (
+          <button
+            type="button"
+            onClick={onToggleChat}
+            aria-pressed={isChatOpen}
+            title={isChatOpen ? "Hide Twitch chat" : "Show Twitch chat"}
+            className={`${GHOST} ${isChatOpen ? "bg-zinc-800 text-zinc-100" : ""}`}
+          >
+            <ChatIcon />
+            <span className="hidden sm:inline">Chat</span>
+          </button>
+        ) : null}
 
         <button
           type="button"
