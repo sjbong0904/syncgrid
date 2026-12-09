@@ -52,18 +52,18 @@ type PlayerSlotProps = {
   frame?: ReactNode;
   /** Twitch live tiles: the channel's colour, shared with its chat. */
   chatChannel?: ChatChannel;
-  isChatOpen?: boolean;
 };
 
-export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel, isChatOpen }: PlayerSlotProps) {
+export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }: PlayerSlotProps) {
   const [adjustOpen, setAdjustOpen] = useState(false);
   // The overlay chip is only on screen while paused, so everything in it shows.
   const pinned = adjustOpen || chrome === "overlay";
   const reveal = pinned ? "flex" : "hidden group-hover:flex group-focus-within:flex";
   // Overlay chip: visible while paused (when offsets get lined up), gone while
-  // playing so the videos read as one bezel-less wall.
+  // playing so the videos read as one bezel-less wall. A tile Twitch refused to
+  // start keeps it, to say why; it goes once the tile plays.
   const isPlaying = useSessionStore((state) => state.isPlaying);
-  const chipVisible = !isPlaying || adjustOpen;
+  const chipVisible = !isPlaying || adjustOpen || Boolean(slot.isTwitchPlayRefused);
   const hostRef = useRef<HTMLDivElement>(null);
   const primingRef = useRef(true);
   const setSlotStatus = useSessionStore((state) => state.setSlotStatus);
@@ -476,12 +476,13 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel, i
                 <button type="button" className={`${nudgeButton} @max-[420px]:hidden`} onClick={() => nudge(5)} title="Forward 5s" aria-label="Forward 5 seconds">+5</button>
               </span>
             </div>
-          ) : (
-            <span className="shrink-0 text-[11px] text-zinc-400 @max-[260px]:hidden">
-              Live · no sync
+          ) : null}
+          {slot.isTwitchPlayRefused ? (
+            <span role="status" className="shrink-0 text-[11px] text-rose-300">
+              Press ▶ to play
             </span>
-          )}
-          {chatChannel && isChatOpen ? (
+          ) : null}
+          {chatChannel ? (
             <button
               type="button"
               role="switch"

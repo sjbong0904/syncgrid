@@ -53,16 +53,8 @@ export function MasterControls({
   const layoutPreset = useSessionStore((state) => state.layout.preset);
   const setMasterTime = useSessionStore((state) => state.setMasterTime);
   const setPlaybackRate = useSessionStore((state) => state.setPlaybackRate);
-  const dismissTwitchPlayNotice = useSessionStore((state) => state.dismissTwitchPlayNotice);
   const duration = useMemo(() => getMasterDuration(slots), [slots]);
   const disabled = slots.length === 0 || isSyncing;
-  const refusedNames = useMemo(
-    () => slots
-      .filter((slot) => slot.twitchPlayRefusal === "shown")
-      .map((slot) => slot.label.trim() || (slot.kind === "live" ? slot.mediaId : `Twitch VOD ${slot.mediaId}`)),
-    [slots],
-  );
-  const hasPlayNotice = refusedNames.length > 0;
 
   const [layoutOpen, setLayoutOpen] = useState(false);
   const closeLayout = useCallback(() => setLayoutOpen(false), []);
@@ -100,7 +92,7 @@ export function MasterControls({
   // like a normal video player. Any pointer or key input brings it back.
   const [idle, setIdle] = useState(false);
   const canAutoHide =
-    isFullscreen && !hasPlayNotice && isPlaying && !layoutOpen && !menuOpen && scrub === null;
+    isFullscreen && isPlaying && !layoutOpen && !menuOpen && scrub === null;
   useEffect(() => {
     if (!canAutoHide) return;
     let timer = window.setTimeout(() => setIdle(true), IDLE_MS);
@@ -133,33 +125,13 @@ export function MasterControls({
   return (
     <div
       className={
-        isFullscreen && !hasPlayNotice
+        isFullscreen
           ? `fixed inset-x-0 bottom-0 z-50 border-t border-zinc-800/80 bg-zinc-950/90 backdrop-blur transition-opacity duration-300 ${
               hidden ? "pointer-events-none opacity-0" : "opacity-100"
             }`
           : "relative z-50 shrink-0 border-t border-zinc-800 bg-zinc-950"
       }
     >
-      <div className={hasPlayNotice ? "flex items-center gap-2 border-b border-zinc-800 bg-zinc-900 px-3 py-1 text-xs text-rose-200" : undefined}>
-        <p role="status" aria-live="polite" aria-atomic="true" className="min-w-0 flex-1 wrap-anywhere">
-          {hasPlayNotice
-            ? `Twitch didn't start ${refusedNames.join(", ")}. ${refusedNames.length === 1 ? "Click its player to start it." : "Click each player to start it."}`
-            : null}
-        </p>
-        {hasPlayNotice ? (
-          <button
-            type="button"
-            aria-label="Dismiss Twitch playback notice"
-            onClick={dismissTwitchPlayNotice}
-            onKeyDown={(event) => {
-              if (event.code === "Space") event.stopPropagation();
-            }}
-            className="size-6 shrink-0 rounded text-lg leading-none text-zinc-400 hover:bg-zinc-800 hover:text-rose-200"
-          >
-            ×
-          </button>
-        ) : null}
-      </div>
       {/* One row on wider screens; on phones the timeline takes its own row on top. */}
       <div className="flex flex-wrap items-center gap-x-1 gap-y-2 px-3 py-2 sm:flex-nowrap">
         <button

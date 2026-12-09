@@ -77,9 +77,9 @@ for (const cancel of ["pause", "destroy"]) {
   });
 }
 
-test("a refused Twitch VOD stays available for manual playback after dismissal", (t) => {
+test("a refused Twitch VOD is left for manual playback until the master pauses", (t) => {
   const embed = mockEmbed(t);
-  const { addVideos, setPlaying, setTwitchPlayRefused, dismissTwitchPlayNotice, resetSession } =
+  const { addVideos, setPlaying, setTwitchPlayRefused, resetSession } =
     useSessionStore.getState();
   addVideos([{ provider: "twitch", kind: "vod", mediaId: "123", offset: 0, sourceKey: "twitch:vod:123" }]);
   const [{ id }] = useSessionStore.getState().slots;
@@ -100,10 +100,8 @@ test("a refused Twitch VOD stays available for manual playback after dismissal",
   for (let elapsed = 0; elapsed < 5000; elapsed += 250) {
     t.mock.timers.tick(250);
   }
-  const refusal = () => useSessionStore.getState().slots[0].twitchPlayRefusal;
-  assert.equal(refusal(), "shown");
-  dismissTwitchPlayNotice();
-  assert.equal(refusal(), "dismissed");
+  const refusal = () => useSessionStore.getState().slots[0].isTwitchPlayRefused;
+  assert.equal(refusal(), true);
   const playCalls = embed.play.mock.callCount();
   t.mock.timers.tick(750);
   assert.equal(embed.play.mock.callCount(), playCalls);

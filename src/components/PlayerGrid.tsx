@@ -22,7 +22,6 @@ type PlayerGridProps = {
   isFullscreen: boolean;
   /** Twitch live channels, each with the colour its tiles and chat share. */
   chatChannels: ChatChannel[];
-  isChatOpen: boolean;
 };
 
 /** Size of an element given through the returned callback ref. */
@@ -60,7 +59,7 @@ function useCanHover() {
   );
 }
 
-export function PlayerGrid({ isFullscreen, chatChannels, isChatOpen }: PlayerGridProps) {
+export function PlayerGrid({ isFullscreen, chatChannels }: PlayerGridProps) {
   const slots = useSessionStore((state) => state.slots);
   const layout = useSessionStore((state) => state.layout);
   const showTileInfo = useSessionStore((state) => state.showTileInfo);
@@ -157,7 +156,6 @@ export function PlayerGrid({ isFullscreen, chatChannels, isChatOpen }: PlayerGri
                 compact={flush && !isFree}
                 style={placement}
                 chatChannel={chatChannels.find((channel) => channel.slotIds.includes(slot.id))}
-                isChatOpen={isChatOpen}
                 frame={<DragSurface onStart={onStart} />}
               />
               <ResizeFrame style={placement} onStart={onStart} />

@@ -140,7 +140,7 @@ export function Viewer() {
         className="viewer-stage flex min-h-0 flex-1 flex-col bg-zinc-950"
       >
         <div className="relative flex min-h-0 flex-1">
-          <PlayerGrid isFullscreen={isFullscreen} chatChannels={channels} isChatOpen={isChatShown} />
+          <PlayerGrid isFullscreen={isFullscreen} chatChannels={channels} />
           {isChatShown ? <ChatPanel channels={channels} onClose={() => setChatOpen(false)} /> : null}
         </div>
         <MasterControls

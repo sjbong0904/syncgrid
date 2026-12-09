@@ -30,7 +30,8 @@ export type Slot = {
   duration: number;
   status: SlotStatus;
   errorMessage?: string;
-  twitchPlayRefusal?: "shown" | "dismissed";
+  /** Twitch ignored play() for this tile; it needs a click on its own player. */
+  isTwitchPlayRefused?: boolean;
   /** Bumped to force the player to be re-created. */
   nonce: number;
 };
@@ -73,7 +74,6 @@ type SessionState = {
     extras?: { duration?: number; errorMessage?: string },
   ) => void;
   setTwitchPlayRefused: (id: string, isRefused: boolean) => void;
-  dismissTwitchPlayNotice: () => void;
   setLabel: (id: string, label: string) => void;
   nudgeOffset: (id: string, delta: number) => void;
   setOffset: (id: string, offset: number) => void;
@@ -297,7 +297,7 @@ export const useSessionStore = create<SessionState>()(
           ...slot,
           status: "loading",
           errorMessage: undefined,
-          twitchPlayRefusal: undefined,
+          isTwitchPlayRefused: undefined,
           nonce: slot.nonce + 1,
         };
         const insertAt = Math.min(index, slots.length);
@@ -332,7 +332,7 @@ export const useSessionStore = create<SessionState>()(
                   ...slot,
                   status: "loading",
                   errorMessage: undefined,
-                  twitchPlayRefusal: undefined,
+                  isTwitchPlayRefused: undefined,
                   nonce: slot.nonce + 1,
                 }
               : slot,
@@ -361,7 +361,7 @@ export const useSessionStore = create<SessionState>()(
                   status,
                   duration,
                   errorMessage,
-                  twitchPlayRefusal: status === "error" ? undefined : slot.twitchPlayRefusal,
+                  isTwitchPlayRefused: status === "error" ? undefined : slot.isTwitchPlayRefused,
                 }
               : slot,
           ),
@@ -373,20 +373,12 @@ export const useSessionStore = create<SessionState>()(
         const target = slots.find((slot) => slot.id === id);
         if (target?.provider !== "twitch") return;
         if (isRefused && (!isPlaying || target.status === "error")) return;
-        if (Boolean(target.twitchPlayRefusal) === isRefused) return;
+        if (Boolean(target.isTwitchPlayRefused) === isRefused) return;
         set({
           slots: slots.map((slot) =>
             slot.id === id
-              ? { ...slot, twitchPlayRefusal: isRefused ? "shown" : undefined }
+              ? { ...slot, isTwitchPlayRefused: isRefused || undefined }
               : slot,
-          ),
-        });
-      },
-
-      dismissTwitchPlayNotice: () => {
-        set({
-          slots: get().slots.map((slot) =>
-            slot.twitchPlayRefusal === "shown" ? { ...slot, twitchPlayRefusal: "dismissed" } : slot,
           ),
         });
       },
@@ -431,14 +423,14 @@ export const useSessionStore = create<SessionState>()(
 
       setPlaying: (playing) => {
         const { slots } = get();
-        if (playing || !slots.some((slot) => slot.twitchPlayRefusal)) {
+        if (playing || !slots.some((slot) => slot.isTwitchPlayRefused)) {
           set({ isPlaying: playing });
           return;
         }
         set({
           isPlaying: false,
           slots: slots.map((slot) =>
-            slot.twitchPlayRefusal ? { ...slot, twitchPlayRefusal: undefined } : slot,
+            slot.isTwitchPlayRefused ? { ...slot, isTwitchPlayRefused: undefined } : slot,
           ),
         });
       },
