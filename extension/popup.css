@@ -1,5 +1,5 @@
 body {
-  width: 240px;
+  width: 320px;
   margin: 0;
   padding: 12px;
   display: flex;
@@ -56,4 +56,116 @@ button:disabled {
   min-height: 1.4em;
   margin: 0;
   color: #a1a1aa;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid #27272a;
+}
+
+.list h2 {
+  margin: 0 0 2px;
+  color: #a1a1aa;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.tiles {
+  max-height: 336px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.tile {
+  position: relative;
+  display: flex;
+  border-radius: 6px;
+}
+
+.tile:hover,
+.tile:focus-within {
+  background: #18181b;
+}
+
+.tile-open {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 32px 4px 4px;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.tile-open:hover:not(:disabled) {
+  border-color: transparent;
+}
+
+.tile-thumb {
+  flex: none;
+  width: 72px;
+  height: 40px;
+  border-radius: 4px;
+  background: #27272a;
+  object-fit: cover;
+}
+
+.tile-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+
+.tile-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.tile-channel {
+  overflow: hidden;
+  color: #a1a1aa;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tile-remove {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #a1a1aa;
+  font-size: 16px;
+  line-height: 24px;
+  opacity: 0;
+  transform: translateY(-50%);
+}
+
+.tile:hover .tile-remove,
+.tile-remove:focus-visible {
+  opacity: 1;
+}
+
+.tile-remove:hover:not(:disabled) {
+  color: #fafafa;
+}
+
+.empty {
+  margin: 0;
+  color: #71717a;
 }

@@ -22,7 +22,12 @@
     "type": "module"
   },
   "permissions": ["activeTab", "contextMenus", "scripting", "storage"],
-  "host_permissions": ["https://syncgrid.sinizlab.com/*", "http://localhost:*/*"],
+  "host_permissions": [
+    "https://syncgrid.sinizlab.com/*",
+    "http://localhost:*/*",
+    "https://www.youtube.com/*",
+    "https://www.twitch.tv/*"
+  ],
   "commands": {
     "add-current": {
       "suggested_key": { "default": "Alt+Shift+S" },

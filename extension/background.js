@@ -3,11 +3,25 @@ import {
   VIDEO_PAGE_PATTERNS,
   VIEWER_TAB_PATTERNS,
   VIEWER_URL,
+  sourceKeyOf,
 } from "./config.js";
+import {
+  defaultThumbnail,
+  describeTile,
+  placeholderTitle,
+  titleFromTab,
+} from "./metadata.js";
 
-// Videos waiting for a viewer tab that has not finished loading, by tab id.
 // Session storage outlives the service worker but not the browser session.
+// Videos waiting for a viewer tab that has not finished loading, by tab id.
 const PENDING_KEY = "pendingByTab";
+// Each viewer tab's tiles as the page last reported them, by tab id.
+const TILES_KEY = "tilesByTab";
+// Tab titles of pages videos were added from, by sourceKey.
+const TAB_TITLES_KEY = "tabTitles";
+// Looked-up titles and channels, by sourceKey. Kept across sessions.
+const DETAILS_KEY = "tileDetails";
+const MAX_CACHED_DETAILS = 200;
 const MENU_LINK = "add-link";
 const MENU_PAGE = "add-page";
 const BADGE_COLOR = "#e11d48";
@@ -15,13 +29,13 @@ const SITE_SCRIPT = "content-site.js";
 
 let storageQueue = Promise.resolve();
 
-/** Runs read-modify-write steps on session storage one at a time. */
-function withPending(update) {
+/** Runs read-modify-write steps on one storage record at a time. */
+function withStored(key, update, area = chrome.storage.session) {
   const run = storageQueue.then(async () => {
-    const stored = await chrome.storage.session.get(PENDING_KEY);
-    const pending = stored[PENDING_KEY] ?? {};
-    const result = update(pending);
-    await chrome.storage.session.set({ [PENDING_KEY]: pending });
+    const stored = await area.get(key);
+    const record = stored[key] ?? {};
+    const result = update(record);
+    await area.set({ [key]: record });
     return result;
   });
   storageQueue = run.catch(() => {});
@@ -29,17 +43,55 @@ function withPending(update) {
 }
 
 function queueForTab(tabId, urls) {
-  return withPending((pending) => {
+  return withStored(PENDING_KEY, (pending) => {
     pending[tabId] = [...(pending[tabId] ?? []), ...urls];
   });
 }
 
 function takeForTab(tabId) {
-  return withPending((pending) => {
+  return withStored(PENDING_KEY, (pending) => {
     const urls = pending[tabId] ?? [];
     delete pending[tabId];
     return urls;
   });
+}
+
+function saveTiles(tabId, tiles) {
+  // Older viewer pages report only a count.
+  if (!Array.isArray(tiles)) return Promise.resolve();
+  return withStored(TILES_KEY, (byTab) => {
+    byTab[tabId] = tiles;
+  });
+}
+
+function forgetTiles(tabId) {
+  return withStored(TILES_KEY, (byTab) => {
+    delete byTab[tabId];
+  });
+}
+
+/** Remembers the title of the page a video was added from, as a fallback. */
+function rememberTabTitle(urls, sourceTab) {
+  const key = sourceTab?.title && urls.includes(sourceTab.url) ? sourceKeyOf(sourceTab.url) : null;
+  if (!key) return Promise.resolve();
+  return withStored(TAB_TITLES_KEY, (titles) => {
+    titles[key] = sourceTab.title;
+  });
+}
+
+function cacheDetails(found) {
+  if (Object.keys(found).length === 0) return Promise.resolve();
+  return withStored(
+    DETAILS_KEY,
+    (cache) => {
+      Object.assign(cache, found);
+      const keys = Object.keys(cache);
+      for (const key of keys.slice(0, Math.max(0, keys.length - MAX_CACHED_DETAILS))) {
+        delete cache[key];
+      }
+    },
+    chrome.storage.local,
+  );
 }
 
 async function findViewerTab() {
@@ -75,6 +127,7 @@ async function refreshBadgeAfterClose() {
  * background when there is none. The user's own tab keeps focus.
  */
 async function addVideos(urls, sourceTab) {
+  await rememberTabTitle(urls, sourceTab);
   const existing = await findViewerTab();
   if (!existing) {
     const created = await chrome.tabs.create({
@@ -113,9 +166,54 @@ async function goToViewer() {
 
 async function getViewerState() {
   const tab = await findViewerTab();
-  if (!tab) return { hasViewer: false, count: 0 };
+  if (!tab) return { hasViewer: false, count: 0, tiles: null };
   const text = await chrome.action.getBadgeText({});
-  return { hasViewer: true, count: Number(text) || 0 };
+  const { [TILES_KEY]: byTab = {} } = await chrome.storage.session.get(TILES_KEY);
+  return { hasViewer: true, count: Number(text) || 0, tiles: byTab[tab.id] ?? null };
+}
+
+/**
+ * Title, channel and thumbnail for each tile, keyed by sourceKey. Looks up
+ * only what is not cached unless `lookUp` is false, in which case unknown
+ * tiles get their fallback and `isKnown: false` so the popup can ask again.
+ */
+async function getTileDetails(tiles, { lookUp }) {
+  const [{ [DETAILS_KEY]: cache = {} }, { [TAB_TITLES_KEY]: tabTitles = {} }] = await Promise.all([
+    chrome.storage.local.get(DETAILS_KEY),
+    chrome.storage.session.get(TAB_TITLES_KEY),
+  ]);
+  const found = {};
+  if (lookUp) {
+    const missing = tiles.filter((tile) => !cache[tile.sourceKey]);
+    const looked = await Promise.all(missing.map((tile) => describeTile(tile)));
+    missing.forEach((tile, index) => {
+      if (looked[index]) found[tile.sourceKey] = looked[index];
+    });
+    await cacheDetails(found);
+  }
+
+  const details = {};
+  for (const tile of tiles) {
+    const known = cache[tile.sourceKey] ?? found[tile.sourceKey];
+    const fallback = titleFromTab(tabTitles[tile.sourceKey]) ?? {
+      title: placeholderTitle(tile),
+      channel: "",
+    };
+    const shown = known ?? fallback;
+    details[tile.sourceKey] = {
+      title: shown.title,
+      channel: shown.channel,
+      thumbnail: known?.thumbnail ?? defaultThumbnail(tile),
+      isKnown: Boolean(known),
+    };
+  }
+  return details;
+}
+
+async function removeTile(tileId) {
+  const tab = await findViewerTab();
+  if (!tab) return { error: "No viewer is open" };
+  return chrome.tabs.sendMessage(tab.id, { type: "remove", tileId });
 }
 
 /** Shows the result on the page the video came from, when it can. */
@@ -160,6 +258,7 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   void takeForTab(tabId);
+  void forgetTiles(tabId);
   void refreshBadgeAfterClose();
 });
 
@@ -176,11 +275,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return { ok: true };
       case "state":
         return getViewerState();
+      case "details":
+        return getTileDetails(message.tiles, { lookUp: message.lookUp === true });
+      case "remove":
+        return removeTile(message.tileId);
       case "viewer-ready":
         await setBadge(message.count);
+        if (sender.tab) await saveTiles(sender.tab.id, message.tiles);
         return { urls: sender.tab ? await takeForTab(sender.tab.id) : [] };
       case "count":
         await setBadge(message.count);
+        if (sender.tab) await saveTiles(sender.tab.id, message.tiles);
         return { ok: true };
       default:
         return null;

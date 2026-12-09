@@ -41,6 +41,12 @@
     if (isListening) return;
     isListening = true;
     chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+      if (message?.type === "remove") {
+        // The page answers with a "count" message carrying the new tiles.
+        postToPage({ type: "remove", tileId: message.tileId });
+        sendResponse({ ok: true });
+        return false;
+      }
       if (message?.type !== "add") return false;
       addToPage(message.urls).then(sendResponse, (error) =>
         sendResponse({ error: String(error) }),
@@ -49,9 +55,9 @@
     });
   }
 
-  async function onViewerReady(count) {
+  async function onViewerReady({ count, tiles }) {
     listenToExtension();
-    const { urls } = await chrome.runtime.sendMessage({ type: "viewer-ready", count });
+    const { urls } = await chrome.runtime.sendMessage({ type: "viewer-ready", count, tiles });
     if (urls?.length) await addToPage(urls);
   }
 
@@ -66,9 +72,9 @@
       return;
     }
     if (message.type === "ready") {
-      void onViewerReady(message.count);
+      void onViewerReady(message);
     } else if (message.type === "count") {
-      void chrome.runtime.sendMessage({ type: "count", count: message.count });
+      void chrome.runtime.sendMessage({ type: "count", count: message.count, tiles: message.tiles });
     } else if (message.type === "added") {
       waitingAdds.get(message.requestId)?.(message);
     }

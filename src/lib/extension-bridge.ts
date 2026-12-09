@@ -1,9 +1,12 @@
 import {
   PAGE_SOURCE,
+  haveTilesChanged,
   parseExtensionMessage,
   planAdd,
+  summarizeTiles,
   type AddResult,
   type PageMessage,
+  type TileSummary,
 } from "@/lib/extension-protocol";
 import { parseMediaInput } from "@/lib/parse-media";
 import type { ParsedMediaInput } from "@/lib/media";
@@ -15,6 +18,11 @@ function post(message: PageMessage) {
 
 function slotCount(): number {
   return useSessionStore.getState().slots.length;
+}
+
+function tileState(): { count: number; tiles: TileSummary[] } {
+  const { slots } = useSessionStore.getState();
+  return { count: slots.length, tiles: summarizeTiles(slots) };
 }
 
 function addFromExtension(urls: string[]): AddResult {
@@ -37,8 +45,9 @@ function addFromExtension(urls: string[]): AddResult {
 }
 
 /**
- * Lets the SyncGrid extension add videos to this viewer and keeps it told of
- * the tile count (shown on its toolbar badge). Returns a cleanup function.
+ * Lets the SyncGrid extension add and remove videos in this viewer and keeps
+ * it told of the tiles (its badge shows the count, its popup lists them).
+ * Returns a cleanup function.
  */
 export function startExtensionBridge(): () => void {
   function onMessage(event: MessageEvent) {
@@ -47,7 +56,12 @@ export function startExtensionBridge(): () => void {
     if (!message) return;
 
     if (message.type === "ping") {
-      post({ source: PAGE_SOURCE, type: "ready", count: slotCount() });
+      post({ source: PAGE_SOURCE, type: "ready", ...tileState() });
+      return;
+    }
+    if (message.type === "remove") {
+      // The store change below reports the new tile list.
+      useSessionStore.getState().removeSlot(message.tileId);
       return;
     }
     const result = addFromExtension(message.urls);
@@ -56,11 +70,11 @@ export function startExtensionBridge(): () => void {
 
   window.addEventListener("message", onMessage);
   const unsubscribe = useSessionStore.subscribe((state, previous) => {
-    if (state.slots.length !== previous.slots.length) {
-      post({ source: PAGE_SOURCE, type: "count", count: state.slots.length });
+    if (haveTilesChanged(state.slots, previous.slots)) {
+      post({ source: PAGE_SOURCE, type: "count", ...tileState() });
     }
   });
-  post({ source: PAGE_SOURCE, type: "ready", count: slotCount() });
+  post({ source: PAGE_SOURCE, type: "ready", ...tileState() });
 
   return () => {
     window.removeEventListener("message", onMessage);

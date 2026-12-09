@@ -18,7 +18,17 @@ export type ExtensionMessage =
       type: "add";
       requestId: string;
       urls: string[];
-    };
+    }
+  | { source: typeof EXTENSION_SOURCE; type: "remove"; tileId: string };
+
+/** What the extension's popup needs to list a tile and open its source. */
+export type TileSummary = {
+  id: string;
+  provider: "youtube" | "twitch";
+  kind: "vod" | "live";
+  mediaId: string;
+  sourceKey: string;
+};
 
 export type AddResult = {
   added: number;
@@ -28,9 +38,11 @@ export type AddResult = {
   count: number;
 };
 
+// `tiles` rides along with `count` so extensions that only read `count` keep
+// working against this page.
 export type PageMessage =
-  | { source: typeof PAGE_SOURCE; type: "ready"; count: number }
-  | { source: typeof PAGE_SOURCE; type: "count"; count: number }
+  | { source: typeof PAGE_SOURCE; type: "ready"; count: number; tiles: TileSummary[] }
+  | { source: typeof PAGE_SOURCE; type: "count"; count: number; tiles: TileSummary[] }
   | ({ source: typeof PAGE_SOURCE; type: "added"; requestId: string } & AddResult);
 
 export function parseExtensionMessage(data: unknown): ExtensionMessage | null {
@@ -40,6 +52,10 @@ export function parseExtensionMessage(data: unknown): ExtensionMessage | null {
 
   if (message.type === "ping") {
     return { source: EXTENSION_SOURCE, type: "ping" };
+  }
+  if (message.type === "remove") {
+    if (typeof message.tileId !== "string" || message.tileId === "") return null;
+    return { source: EXTENSION_SOURCE, type: "remove", tileId: message.tileId };
   }
   if (message.type !== "add") return null;
   if (typeof message.requestId !== "string" || !Array.isArray(message.urls)) {
@@ -74,4 +90,26 @@ export function planAdd<T extends { sourceKey: string }>(
     accepted.push(item);
   }
   return { accepted, duplicate, full };
+}
+
+/** Tiles in grid order, trimmed to what the extension shows. */
+export function summarizeTiles(slots: readonly TileSummary[]): TileSummary[] {
+  return slots.map(({ id, provider, kind, mediaId, sourceKey }) => ({
+    id,
+    provider,
+    kind,
+    mediaId,
+    sourceKey,
+  }));
+}
+
+/** True when the list the extension shows would change. */
+export function haveTilesChanged(
+  next: readonly TileSummary[],
+  previous: readonly TileSummary[],
+): boolean {
+  return (
+    next.length !== previous.length ||
+    next.some((tile, index) => tile.id !== previous[index].id)
+  );
 }
