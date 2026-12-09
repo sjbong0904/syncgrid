@@ -58,6 +58,19 @@ test("templateRects leaves room for gaps and the info bar", () => {
   assert.ok(Math.abs(rects.a.h - (484 / 1000) * FREE_SCALE) < 1e-9);
 });
 
+test("templateRects reserves space for both bars in full-stage coordinates", () => {
+  const rects = templateRects("auto", ["a", "b", "c", "d"], {
+    ...STAGE_16_9,
+    height: 1000,
+    insetTop: 100,
+    insetBottom: 180,
+  });
+  const frozen = freezeRects(rects);
+  assert.deepEqual(frozen.a, { x: 1000, y: 1000, w: 4000, h: 3600 });
+  assert.deepEqual(frozen.d, { x: 5000, y: 4600, w: 4000, h: 3600 });
+  assert.deepEqual(frozen, rects);
+});
+
 test("reconcileLayout keeps overlapping free rects and places new tiles", () => {
   const layout = {
     preset: "free",

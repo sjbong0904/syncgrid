@@ -200,26 +200,31 @@ export type StageSize = {
   /** Height of the info bar under each video, in pixels. */
   chrome: number;
   gap: number;
+  /** Vertical space reserved for viewer controls, in pixels. */
+  insetTop?: number;
+  insetBottom?: number;
 };
 
 /**
  * Lays a grid out on a stage: cells as large as fit with a 16:9 video (plus
- * the info bar), centred. Rects come back in FREE_SCALE units, unrounded.
+ * the info bar), centred between the insets. Rects come back in FREE_SCALE
+ * units of the full stage so they can be frozen into a free layout.
  */
 export function gridRects(grid: GridLayout, stage: StageSize): Record<string, Rect> {
-  const { width, height, chrome, gap } = stage;
-  if (width <= 0 || height <= 0) return {};
+  const { width, height, chrome, gap, insetTop = 0, insetBottom = 0 } = stage;
+  const availableHeight = height - insetTop - insetBottom;
+  if (width <= 0 || availableHeight <= 0) return {};
   const { cols, rows } = grid;
   const cellW = Math.max(
     0,
     Math.min(
       (width - (cols - 1) * gap) / cols,
-      ((height - (rows - 1) * gap) / rows - chrome) * VIDEO_ASPECT,
+      ((availableHeight - (rows - 1) * gap) / rows - chrome) * VIDEO_ASPECT,
     ),
   );
   const cellH = cellW / VIDEO_ASPECT + chrome;
   const left = (width - (cols * cellW + (cols - 1) * gap)) / 2;
-  const top = (height - (rows * cellH + (rows - 1) * gap)) / 2;
+  const top = insetTop + (availableHeight - (rows * cellH + (rows - 1) * gap)) / 2;
   const toX = (px: number) => (px / width) * FREE_SCALE;
   const toY = (px: number) => (px / height) * FREE_SCALE;
   const rects: Record<string, Rect> = {};

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentPropsWithRef } from "react";
 import {
   ChatIcon,
   ExitFullscreenIcon,
@@ -26,12 +26,12 @@ const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const KEYCAP = "rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[11px] text-zinc-200";
 const GHOST =
   "inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
-/** In fullscreen, hide the bar after this long without pointer or key input. */
-const IDLE_MS = 2500;
 
 type MasterControlsProps = {
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
+  chromeProps: ComponentPropsWithRef<"div">;
+  onBusyChange: (isBusy: boolean) => void;
   /** A Twitch live tile is on the grid, so there is chat to show. */
   hasChat: boolean;
   isChatOpen: boolean;
@@ -41,6 +41,8 @@ type MasterControlsProps = {
 export function MasterControls({
   isFullscreen,
   onToggleFullscreen,
+  chromeProps,
+  onBusyChange,
   hasChat,
   isChatOpen,
   onToggleChat,
@@ -88,30 +90,10 @@ export function MasterControls({
     };
   }, [scrub, commitScrub]);
 
-  // Fullscreen: fade the bar out while playing and the user isn't moving,
-  // like a normal video player. Any pointer or key input brings it back.
-  const [idle, setIdle] = useState(false);
-  const canAutoHide =
-    isFullscreen && isPlaying && !layoutOpen && !menuOpen && scrub === null;
+  const isBusy = slots.length > 0 && (layoutOpen || menuOpen || scrub !== null);
   useEffect(() => {
-    if (!canAutoHide) return;
-    let timer = window.setTimeout(() => setIdle(true), IDLE_MS);
-    function wake() {
-      setIdle(false);
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => setIdle(true), IDLE_MS);
-    }
-    document.addEventListener("pointermove", wake);
-    document.addEventListener("pointerdown", wake);
-    document.addEventListener("keydown", wake);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener("pointermove", wake);
-      document.removeEventListener("pointerdown", wake);
-      document.removeEventListener("keydown", wake);
-    };
-  }, [canAutoHide]);
-  const hidden = canAutoHide && idle;
+    onBusyChange(isBusy);
+  }, [isBusy, onBusyChange]);
 
   // Nothing to control yet: the empty-state card carries the page.
   if (slots.length === 0) return null;
@@ -123,17 +105,9 @@ export function MasterControls({
   const playLabel = isSyncing ? "Syncing…" : isPlaying ? "Pause all" : "Play all";
 
   return (
-    <div
-      className={
-        isFullscreen
-          ? `fixed inset-x-0 bottom-0 z-50 border-t border-zinc-800/80 bg-zinc-950/90 backdrop-blur transition-opacity duration-300 ${
-              hidden ? "pointer-events-none opacity-0" : "opacity-100"
-            }`
-          : "relative z-50 shrink-0 border-t border-zinc-800 bg-zinc-950"
-      }
-    >
-      {/* One row on wider screens; on phones the timeline takes its own row on top. */}
-      <div className="flex flex-wrap items-center gap-x-1 gap-y-2 px-3 py-2 sm:flex-nowrap">
+    <div {...chromeProps}>
+      {/* Chat can narrow the controls even on a wide screen. */}
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-2 px-3 py-2 @min-[640px]:flex-nowrap">
         <button
           type="button"
           disabled={disabled}
@@ -145,7 +119,7 @@ export function MasterControls({
           {isSyncing ? <SpinnerIcon /> : isPlaying ? <PauseIcon /> : <PlayIcon />}
         </button>
 
-        <div className="order-first flex basis-full items-center gap-3 sm:order-none sm:mx-2 sm:basis-0 sm:flex-1">
+        <div className="order-first flex basis-full items-center gap-3 @min-[640px]:order-none @min-[640px]:mx-2 @min-[640px]:basis-0 @min-[640px]:flex-1">
           <span className="font-mono text-xs tabular-nums text-zinc-300">
             {formatClock(shownTime)}
           </span>
@@ -199,7 +173,7 @@ export function MasterControls({
           )}
         </select>
 
-        <div className="relative">
+        <div className="@min-[640px]:relative">
           <button
             type="button"
             data-layout-toggle
@@ -208,7 +182,7 @@ export function MasterControls({
             className={`${GHOST} ${layoutOpen ? "bg-zinc-800 text-zinc-100" : ""}`}
           >
             <LayoutIcon />
-            <span className="hidden sm:inline">Layout ·</span>
+            <span className="hidden @min-[640px]:inline">Layout ·</span>
             <span className="text-zinc-400">{presetLabel}</span>
           </button>
           {layoutOpen ? <LayoutPanel onClose={closeLayout} /> : null}
@@ -218,12 +192,13 @@ export function MasterControls({
           <button
             type="button"
             onClick={onToggleChat}
+            aria-label="Chat"
             aria-pressed={isChatOpen}
             title={isChatOpen ? "Hide Twitch chat" : "Show Twitch chat"}
             className={`${GHOST} ${isChatOpen ? "bg-zinc-800 text-zinc-100" : ""}`}
           >
             <ChatIcon />
-            <span className="hidden sm:inline">Chat</span>
+            <span className="hidden @min-[640px]:inline">Chat</span>
           </button>
         ) : null}
 
@@ -265,7 +240,7 @@ function MoreMenu({ open, setOpen }: { open: boolean; setOpen: (open: boolean) =
   }, [open, setOpen]);
 
   return (
-    <div ref={rootRef} className="relative ml-auto sm:ml-0">
+    <div ref={rootRef} className="relative ml-auto @min-[640px]:ml-0">
       <button
         type="button"
         onClick={() => setOpen(!open)}
@@ -280,7 +255,7 @@ function MoreMenu({ open, setOpen }: { open: boolean; setOpen: (open: boolean) =
         <div
           role="dialog"
           aria-label="Shortcuts, tips and more"
-          className="absolute bottom-full right-0 z-50 mb-2 w-72 rounded-xl border border-zinc-700 bg-zinc-900 p-4 text-xs text-zinc-300 shadow-2xl"
+          className="absolute bottom-full right-0 z-50 mb-2 w-[min(18rem,calc(100cqw-1.5rem))] rounded-xl border border-zinc-700 bg-zinc-900 p-4 text-xs text-zinc-300 shadow-2xl"
         >
           <p className="font-medium text-zinc-100">Shortcuts</p>
           <dl className="mt-2 grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5">

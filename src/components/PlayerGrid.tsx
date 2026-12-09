@@ -20,6 +20,8 @@ import { useSessionStore } from "@/store/session";
 
 type PlayerGridProps = {
   isFullscreen: boolean;
+  reservedTop: number;
+  reservedBottom: number;
   /** Twitch live channels, each with the colour its tiles and chat share. */
   chatChannels: ChatChannel[];
 };
@@ -51,7 +53,7 @@ function subscribeHover(onChange: () => void) {
 }
 
 /** True on devices with a real hover pointer (mouse, trackpad). */
-function useCanHover() {
+export function useCanHover() {
   return useSyncExternalStore(
     subscribeHover,
     () => window.matchMedia(HOVER_QUERY).matches,
@@ -59,7 +61,7 @@ function useCanHover() {
   );
 }
 
-export function PlayerGrid({ isFullscreen, chatChannels }: PlayerGridProps) {
+export function PlayerGrid({ isFullscreen, reservedTop, reservedBottom, chatChannels }: PlayerGridProps) {
   const slots = useSessionStore((state) => state.slots);
   const layout = useSessionStore((state) => state.layout);
   const showTileInfo = useSessionStore((state) => state.showTileInfo);
@@ -97,7 +99,14 @@ export function PlayerGrid({ isFullscreen, chatChannels }: PlayerGridProps) {
       : templateRects(
           narrowPortrait && layout.preset === "auto" ? "stack" : layout.preset,
           layout.order,
-          { width: stage.width, height: stage.height, chrome: chromePx, gap },
+          {
+            width: stage.width,
+            height: stage.height,
+            chrome: chromePx,
+            gap,
+            insetTop: Math.max(0, reservedTop - padding),
+            insetBottom: Math.max(0, reservedBottom - padding),
+          },
         );
 
   const tileDrag = useTileDrag({

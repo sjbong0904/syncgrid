@@ -66,7 +66,7 @@ export function LayoutPanel({ onClose }: LayoutPanelProps) {
       ref={panelRef}
       role="dialog"
       aria-label="Layout settings"
-      className="absolute bottom-full right-0 z-50 mb-2 w-[min(26rem,calc(100vw-1.5rem))] max-sm:fixed max-sm:inset-x-3 max-sm:bottom-24 max-sm:w-auto rounded-xl border border-zinc-700 bg-zinc-900/95 p-3 shadow-2xl backdrop-blur"
+      className="absolute inset-x-3 bottom-full z-50 mb-2 rounded-xl border border-zinc-700 bg-zinc-900/95 p-3 shadow-2xl backdrop-blur max-sm:fixed max-sm:bottom-24 @min-[640px]:left-auto @min-[640px]:right-0 @min-[640px]:w-[min(26rem,calc(100cqw-1.5rem))]"
     >
       <p className="mb-1 text-xs font-semibold text-zinc-300">Templates</p>
       <p className="mb-2 text-[11px] leading-4 text-zinc-400">
