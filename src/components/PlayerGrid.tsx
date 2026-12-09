@@ -21,8 +21,9 @@ import { useSessionStore } from "@/store/session";
 
 type PlayerGridProps = {
   isFullscreen: boolean;
-  /** Set while the chat panel is open, so Twitch live tiles show their chat number. */
-  chatChannels: ChatChannel[] | null;
+  /** Twitch live channels, each with the colour its tiles and chat share. */
+  chatChannels: ChatChannel[];
+  isChatOpen: boolean;
 };
 
 /** Size of an element given through the returned callback ref. */
@@ -60,7 +61,7 @@ function useCanHover() {
   );
 }
 
-export function PlayerGrid({ isFullscreen, chatChannels }: PlayerGridProps) {
+export function PlayerGrid({ isFullscreen, chatChannels, isChatOpen }: PlayerGridProps) {
   const slots = useSessionStore((state) => state.slots);
   const layout = useSessionStore((state) => state.layout);
   const showTileInfo = useSessionStore((state) => state.showTileInfo);
@@ -156,7 +157,8 @@ export function PlayerGrid({ isFullscreen, chatChannels }: PlayerGridProps) {
                 // Free windows keep a border so overlapping videos stay apart.
                 compact={flush && !isFree}
                 style={placement}
-                chatChannel={chatChannels?.find((channel) => channel.slotIds.includes(slot.id))}
+                chatChannel={chatChannels.find((channel) => channel.slotIds.includes(slot.id))}
+                isChatOpen={isChatOpen}
                 frame={<DragSurface onStart={onStart} />}
               />
               <ResizeFrame style={placement} onStart={onStart} />

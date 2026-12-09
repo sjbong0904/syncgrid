@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { TwitchGlitchIcon } from "@/components/ControlIcons";
 import { getTwitchParents } from "@/lib/twitch";
 import {
   TwitchChatClient,
@@ -12,6 +13,7 @@ import {
   type ChatMessage,
   type ChatStatus,
 } from "@/lib/twitch-chat";
+import { useChatStore } from "@/store/chat";
 
 /** Messages kept in the merged feed; older ones scroll away. */
 const FEED_LIMIT = 300;
@@ -30,6 +32,7 @@ export function ChatPanel({ channels, onClose }: ChatPanelProps) {
   // A channel's tab goes away when its tile is removed.
   const activeTab = tab === "all" || channels.some((c) => c.login === tab) ? tab : "all";
   const { feed, status } = useMergedChat(channels);
+  const hiddenLogins = useChatStore((state) => state.hiddenLogins);
 
   return (
     <aside
@@ -46,9 +49,16 @@ export function ChatPanel({ channels, onClose }: ChatPanelProps) {
               key={channel.login}
               selected={activeTab === channel.login}
               onClick={() => setTab(channel.login)}
-              title={`${channel.login} on Twitch`}
+              title={
+                hiddenLogins.includes(channel.login)
+                  ? `${channel.login} on Twitch (left out of All)`
+                  : `${channel.login} on Twitch`
+              }
             >
-              <NumberChip channel={channel} />
+              <ChannelChip
+                channel={channel}
+                className={hiddenLogins.includes(channel.login) ? "opacity-35" : ""}
+              />
               <span className="max-w-20 truncate">{channel.login}</span>
             </TabButton>
           ))}
@@ -65,7 +75,11 @@ export function ChatPanel({ channels, onClose }: ChatPanelProps) {
       </div>
 
       {activeTab === "all" ? (
-        <MergedFeed feed={feed} status={status} channels={channels} />
+        <MergedFeed
+          feed={feed}
+          status={status}
+          channels={channels.filter((channel) => !hiddenLogins.includes(channel.login))}
+        />
       ) : (
         <iframe
           key={activeTab}
@@ -105,14 +119,25 @@ function TabButton({
   );
 }
 
-/** The channel's number on its colour: the same mark sits on its tile. */
-export function NumberChip({ channel, className }: { channel: Pick<ChatChannel, "number" | "color">; className?: string }) {
+/**
+ * The channel's colour behind Twitch's mark: the same chip sits on its tile,
+ * on its tab and on every message it sends.
+ */
+export function ChannelChip({
+  channel,
+  className,
+  iconClassName,
+}: {
+  channel: Pick<ChatChannel, "color">;
+  className?: string;
+  iconClassName?: string;
+}) {
   return (
     <span
-      className={`inline-flex size-4 shrink-0 items-center justify-center rounded text-[10px] font-bold leading-none text-zinc-950 ${className ?? ""}`}
+      className={`inline-flex size-4 shrink-0 items-center justify-center rounded ${className ?? ""}`}
       style={{ backgroundColor: channel.color }}
     >
-      {channel.number}
+      <TwitchGlitchIcon className={iconClassName ?? "size-2.5"} />
     </span>
   );
 }
@@ -137,7 +162,7 @@ function useMergedChat(channels: ChatChannel[]) {
   }, []);
 
   // Messages from a channel whose tile is gone stay in the feed but aren't
-  // drawn: rows look their channel up by login, never by number.
+  // drawn: rows look their channel up by login.
   useEffect(() => {
     clientRef.current?.setChannels(logins ? logins.split(",") : []);
   }, [logins]);
@@ -180,7 +205,9 @@ function MergedFeed({
       >
         {feed.length === 0 ? (
           <p className="px-3 py-4 text-xs text-zinc-500">
-            {status === "connected"
+            {channels.length === 0
+              ? "Every channel is left out of All. Turn one back on from its tile."
+              : status === "connected"
               ? "Waiting for messages…"
               : status === "connecting"
                 ? "Connecting to Twitch chat…"
@@ -216,7 +243,7 @@ function FeedRow({ message, channel }: { message: ChatMessage; channel: ChatChan
       // 8-digit hex: the channel colour at about 14% over the dark panel.
       style={{ backgroundColor: `${channel.color}24` }}
     >
-      <NumberChip channel={channel} className="mt-0.5" />
+      <ChannelChip channel={channel} className="mt-0.5" />
       <p className={`min-w-0 break-words text-zinc-200 ${message.isAction || message.isNotice ? "italic" : ""}`}>
         {message.displayName ? (
           <>

@@ -28,8 +28,9 @@ import {
   type Slot,
 } from "@/store/session";
 import type { YTPlayer } from "@/types/youtube";
-import { NumberChip } from "@/components/ChatPanel";
+import { ChannelChip } from "@/components/ChatPanel";
 import type { ChatChannel } from "@/lib/twitch-chat";
+import { useChatStore } from "@/store/chat";
 
 export const TILE_CHROME_HEIGHT = 34;
 
@@ -48,11 +49,12 @@ type PlayerSlotProps = {
   style?: CSSProperties;
   /** Drawn over the video area, under the info chip (the drag surface). */
   frame?: ReactNode;
-  /** While the chat panel is open: this tile's number and colour in the merged feed. */
+  /** Twitch live tiles: the channel's colour, shared with its chat. */
   chatChannel?: ChatChannel;
+  isChatOpen?: boolean;
 };
 
-export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }: PlayerSlotProps) {
+export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel, isChatOpen }: PlayerSlotProps) {
   const [adjustOpen, setAdjustOpen] = useState(false);
   // The overlay chip is only on screen while paused, so everything in it shows.
   const pinned = adjustOpen || chrome === "overlay";
@@ -70,6 +72,10 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }:
   const removeSlot = useSessionStore((state) => state.removeSlot);
   const retrySlot = useSessionStore((state) => state.retrySlot);
   const canSeek = slotCanSeek(slot);
+  const isInFeed = useChatStore(
+    (state) => !chatChannel || !state.hiddenLogins.includes(chatChannel.login),
+  );
+  const toggleInFeed = useChatStore((state) => state.toggleInFeed);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -375,12 +381,13 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }:
       <div className="relative min-h-0 flex-1 bg-black">
         <div ref={hostRef} className="yt-host absolute inset-0" />
         {frame}
-        {chatChannel ? (
+        {chatChannel && isChatOpen ? (
           // Top right, clear of the info chip; it stays while playing so a
-          // message's number can always be matched to its video.
-          <NumberChip
+          // message's colour can always be matched to its video.
+          <ChannelChip
             channel={chatChannel}
-            className="pointer-events-none absolute right-2 top-2 z-20 size-5 text-xs shadow"
+            className={`pointer-events-none absolute right-2 top-2 z-20 size-5 shadow ${isInFeed ? "" : "opacity-35"}`}
+            iconClassName="size-3"
           />
         ) : null}
         {slot.status === "loading" ? (
@@ -424,7 +431,11 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }:
           }
           style={chrome === "overlay" ? undefined : { height: TILE_CHROME_HEIGHT }}
         >
-          {slot.provider === "twitch" && slot.kind === "live" ? (
+          {chatChannel ? (
+            <span title="Twitch live" className="@max-[240px]:hidden inline-flex shrink-0">
+              <ChannelChip channel={chatChannel} className="size-5" iconClassName="size-3" />
+            </span>
+          ) : slot.provider === "twitch" && slot.kind === "live" ? (
             <span className="@max-[240px]:hidden shrink-0 rounded bg-zinc-800 px-1 py-0.5 text-[10px] font-medium text-zinc-400">
               {badge}
             </span>
@@ -467,6 +478,27 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }:
               Live · no sync
             </span>
           )}
+          {chatChannel && isChatOpen ? (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isInFeed}
+              onClick={() => toggleInFeed(chatChannel.login)}
+              title={isInFeed ? "Shown in All chat · click to leave out" : "Left out of All chat · click to show"}
+              className="inline-flex shrink-0 items-center gap-1 rounded px-1 py-0.5 text-[11px] text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+            >
+              Chat
+              <span
+                aria-hidden
+                className={`relative h-3 w-5 rounded-full transition-colors ${isInFeed ? "" : "bg-zinc-700"}`}
+                style={isInFeed ? { backgroundColor: chatChannel.color } : undefined}
+              >
+                <span
+                  className={`absolute top-0.5 size-2 rounded-full bg-zinc-950 transition-[left] ${isInFeed ? "left-2.5" : "left-0.5"}`}
+                />
+              </span>
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => removeSlot(slot.id)}

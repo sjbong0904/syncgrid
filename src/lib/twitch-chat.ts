@@ -8,26 +8,29 @@
 
 import type { MediaKind, MediaProvider } from "./media";
 
-/** One colour per possible tile (MAX_SLOTS is 12), picked to stay apart on a dark background. */
+/**
+ * One colour per possible tile (MAX_SLOTS is 12). Colour alone tells channels
+ * apart, so the first six, which cover most grids, are the furthest apart.
+ */
 export const CHAT_COLORS = [
   "#38bdf8", // sky
   "#fbbf24", // amber
   "#34d399", // emerald
+  "#f472b6", // pink
   "#a78bfa", // violet
   "#fb923c", // orange
-  "#22d3ee", // cyan
   "#a3e635", // lime
+  "#22d3ee", // cyan
   "#e879f9", // fuchsia
   "#facc15", // yellow
   "#2dd4bf", // teal
   "#818cf8", // indigo
-  "#f472b6", // pink
 ] as const;
 
 export type ChatChannel = {
   /** Twitch login, lower case. */
   login: string;
-  /** 1-based, in tile order. Shown on the tile and on every message. */
+  /** 1-based, in tile order; picks the colour. */
   number: number;
   color: string;
   /** Tiles showing this channel (the same channel can be added twice). */
