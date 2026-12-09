@@ -240,8 +240,9 @@ function FeedRow({ message, channel }: { message: ChatMessage; channel: ChatChan
   return (
     <div
       className="flex gap-1.5 px-2 py-0.5"
-      // 8-digit hex: the channel colour at about 14% over the dark panel.
-      style={{ backgroundColor: `${channel.color}24` }}
+      // 8-digit hex: the channel colour at about 6% over the dark panel, just
+      // enough to group a channel's lines without the feed turning loud.
+      style={{ backgroundColor: `${channel.color}0f` }}
     >
       <ChannelChip channel={channel} className="mt-0.5" />
       <p className={`min-w-0 break-words text-zinc-200 ${message.isAction || message.isNotice ? "italic" : ""}`}>
