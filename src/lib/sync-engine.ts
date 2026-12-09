@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { getPlayer } from "@/lib/player-registry";
 import type { MediaPlayer } from "@/lib/media";
 import { driftAction, offsetsAtResume, type PlayerSnapshot } from "@/lib/sync-rules";
@@ -183,6 +184,15 @@ function stopMasterAt(slot: Slot, currentTime: number): void {
   heldSlotId = slot.id;
 }
 
+function commitPlaying(masterTime: number): void {
+  const { setMasterTime, setPlaying } = useSessionStore.getState();
+  // Commit the tile chrome before the embeds receive play commands.
+  flushSync(() => {
+    setMasterTime(masterTime);
+    setPlaying(true);
+  });
+}
+
 /** Resumes the master from the held slot once the viewer plays it again. */
 function resumeFromHeld(slot: Slot, currentTime: number): void {
   heldSlotId = null;
@@ -194,13 +204,12 @@ function resumeFromHeld(slot: Slot, currentTime: number): void {
       currentTime: player.getCurrentTime(),
       isPaused: player.isPaused(),
     }));
-  const { setOffset, setMasterTime, setPlaying } = useSessionStore.getState();
+  const { setOffset } = useSessionStore.getState();
   for (const [id, offset] of Object.entries(offsetsAtResume(masterTime, running))) {
     setOffset(id, offset);
   }
   ignoreOffsetCapture(1000);
-  setMasterTime(masterTime);
-  setPlaying(true);
+  commitPlaying(masterTime);
   startDriftLoop();
 }
 
@@ -275,6 +284,7 @@ export async function seekAllToMaster(thenPlay: boolean): Promise<void> {
   );
 
   if (thenPlay) {
+    commitPlaying(masterTime);
     for (const { player } of usableSlots()) {
       applyRate(player, playbackRate);
       try {
@@ -290,8 +300,6 @@ export async function seekAllToMaster(thenPlay: boolean): Promise<void> {
         }
       }
     }
-    useSessionStore.getState().setMasterTime(masterTime);
-    useSessionStore.getState().setPlaying(true);
     startDriftLoop();
   } else {
     useSessionStore.getState().setPlaying(false);

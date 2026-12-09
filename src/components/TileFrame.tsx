@@ -48,7 +48,7 @@ const RESTORE_FALLBACK: Rect = {
   h: FREE_SCALE / 2,
 };
 
-export const HANDLE_CURSOR: Record<FreeHandle, string> = {
+const HANDLE_CURSOR: Record<FreeHandle, string> = {
   move: "grabbing",
   n: "ns-resize",
   s: "ns-resize",
@@ -62,7 +62,6 @@ export const HANDLE_CURSOR: Record<FreeHandle, string> = {
 
 type TileDrag = {
   id: string;
-  handle: FreeHandle;
   startX: number;
   startY: number;
   origin: Rect;
@@ -99,6 +98,7 @@ export function useTileDrag({ width, height, chromePx, rects, isFree }: TileDrag
   const setFreeRect = useSessionStore((state) => state.setFreeRect);
   const raiseTile = useSessionStore((state) => state.raiseTile);
   const [drag, setDrag] = useState<TileDrag | null>(null);
+  const hasDragTarget = drag === null || Boolean(rects[drag.id]);
   const restoreRects = useRef(new Map<string, Rect>());
   const stopListening = useRef<(() => void) | null>(null);
   const lastPress = useRef<{ id: string; time: number } | null>(null);
@@ -117,6 +117,11 @@ export function useTileDrag({ width, height, chromePx, rects, isFree }: TileDrag
     [],
   );
 
+  useEffect(() => {
+    // A removed handle cannot receive lostpointercapture.
+    if (!hasDragTarget) stopListening.current?.();
+  }, [hasDragTarget]);
+
   /** The free rects of the current layout, freezing a template if needed. */
   function takeFreeRects(): Record<string, Rect> {
     if (isFree) return rects;
@@ -130,8 +135,7 @@ export function useTileDrag({ width, height, chromePx, rects, isFree }: TileDrag
     event.preventDefault();
     event.stopPropagation();
     stopListening.current?.();
-    // The drag shield goes up on press, so the browser never sees a
-    // dblclick on the video; spot the second press here instead.
+    // Detect the second press across drag strips before treating it as a drag.
     if (handle === "move") {
       const previous = lastPress.current;
       const isDoublePress =
@@ -147,11 +151,19 @@ export function useTileDrag({ width, height, chromePx, rects, isFree }: TileDrag
     const origin = frozen ? frozen[id] : rects[id];
     const startX = event.clientX;
     const startY = event.clientY;
+    const target = event.currentTarget;
+    const pointerId = event.pointerId;
+    const rootStyle = document.documentElement.style;
+    const previousRootCursor = rootStyle.cursor;
+    const previousRootCursorPriority = rootStyle.getPropertyPriority("cursor");
+    const previousHandleCursor = target.style.cursor;
+    target.setPointerCapture(pointerId);
+    rootStyle.setProperty("cursor", HANDLE_CURSOR[handle]);
+    target.style.cursor = HANDLE_CURSOR[handle];
     // Listeners keep their own copy of the drag: a fast flick can fire
     // pointermove and pointerup before React re-renders.
     let current: TileDrag = {
       id,
-      handle,
       startX,
       startY,
       origin,
@@ -163,6 +175,7 @@ export function useTileDrag({ width, height, chromePx, rects, isFree }: TileDrag
     setDrag(current);
 
     function onMove(moveEvent: PointerEvent) {
+      if (moveEvent.pointerId !== pointerId) return;
       if (!current.isMoving) {
         const distance = Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY);
         if (distance < DRAG_START_PX) return;
@@ -194,7 +207,8 @@ export function useTileDrag({ width, height, chromePx, rects, isFree }: TileDrag
       setDrag(current);
     }
 
-    function onUp() {
+    function onUp(upEvent: PointerEvent) {
+      if (upEvent.pointerId !== pointerId) return;
       stop();
       if (current.isMoving) {
         if (!sameRect(current.preview, origin)) setFreeRect(id, current.preview);
@@ -210,18 +224,29 @@ export function useTileDrag({ width, height, chromePx, rects, isFree }: TileDrag
       }
     }
 
-    // On the window, so the drag keeps going over other players.
+    function onCancel(cancelEvent: PointerEvent) {
+      if (cancelEvent.pointerId !== pointerId) return;
+      lastPress.current = null;
+      stop();
+    }
+
     function stop() {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", stop);
+      target.removeEventListener("pointermove", onMove);
+      target.removeEventListener("pointerup", onUp);
+      target.removeEventListener("pointercancel", onCancel);
+      target.removeEventListener("lostpointercapture", onCancel);
+      if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId);
+      rootStyle.setProperty("cursor", previousRootCursor, previousRootCursorPriority);
+      target.style.cursor = previousHandleCursor;
       stopListening.current = null;
       setDrag(null);
     }
 
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", stop);
+    // Capture keeps events on the handle when the pointer crosses an iframe.
+    target.addEventListener("pointermove", onMove);
+    target.addEventListener("pointerup", onUp);
+    target.addEventListener("pointercancel", onCancel);
+    target.addEventListener("lostpointercapture", onCancel);
     stopListening.current = stop;
   }
 

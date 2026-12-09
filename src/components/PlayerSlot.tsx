@@ -22,6 +22,7 @@ import {
   shouldForcePause,
 } from "@/lib/sync-engine";
 import { OffsetField } from "@/components/OffsetField";
+import { YouTubeIcon } from "@/components/ControlIcons";
 import {
   slotCanSeek,
   useSessionStore,
@@ -415,8 +416,10 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel, i
             chrome === "overlay"
               ? // Compact chip in the top-left corner, so YouTube's own mute /
                 // captions / settings buttons in the top-right stay reachable.
-                `absolute left-2 top-2 z-20 flex max-w-[calc(100%-1rem)] items-center gap-1.5 overflow-hidden rounded-md bg-black/75 px-1.5 py-1 backdrop-blur-sm transition-opacity duration-200 focus-within:pointer-events-auto focus-within:opacity-100 ${
-                  chipVisible ? "opacity-100" : "pointer-events-none opacity-0"
+                `absolute left-2 top-2 z-20 flex max-w-[calc(100%-1rem)] items-center gap-1.5 overflow-hidden rounded-md bg-black/75 px-1.5 py-1 backdrop-blur-sm focus-within:pointer-events-auto focus-within:opacity-100 ${
+                  chipVisible
+                    ? "opacity-100 motion-safe:transition-opacity motion-safe:duration-200"
+                    : "pointer-events-none opacity-0 transition-none"
                 }`
               : "flex shrink-0 items-center gap-1.5 overflow-hidden border-t border-zinc-800 px-1.5"
           }
@@ -429,6 +432,10 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel, i
           ) : slot.provider === "twitch" && slot.kind === "live" ? (
             <span className="@max-[240px]:hidden shrink-0 rounded bg-zinc-800 px-1 py-0.5 text-[10px] font-medium text-zinc-400">
               {badge}
+            </span>
+          ) : slot.provider === "youtube" ? (
+            <span title="YouTube" className="@max-[240px]:hidden inline-flex shrink-0">
+              <YouTubeIcon className="size-5" />
             </span>
           ) : null}
           <input

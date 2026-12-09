@@ -10,7 +10,6 @@ import {
 import { PlayerSlot, TILE_CHROME_HEIGHT, type TileChrome } from "@/components/PlayerSlot";
 import {
   DragSurface,
-  HANDLE_CURSOR,
   ResizeFrame,
   useRaiseOnPlayerFocus,
   useTileDrag,
@@ -165,16 +164,6 @@ export function PlayerGrid({ isFullscreen, chatChannels, isChatOpen }: PlayerGri
             </Fragment>
           );
         })}
-
-        {drag ? (
-          // Covers the players from the moment a handle is pressed: once the
-          // pointer is over an iframe, its events never reach this page.
-          <div
-            aria-hidden
-            className="fixed inset-0 z-[100]"
-            style={{ cursor: HANDLE_CURSOR[drag.handle] }}
-          />
-        ) : null}
       </div>
     </div>
   );
