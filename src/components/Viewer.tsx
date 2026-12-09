@@ -7,6 +7,7 @@ import { MasterControls } from "@/components/MasterControls";
 import { PlayerGrid } from "@/components/PlayerGrid";
 import { RemovedToast } from "@/components/RemovedToast";
 import { SyncGridMark } from "@/components/SyncGridMark";
+import { startExtensionBridge } from "@/lib/extension-bridge";
 import { isFullscreenElement, toggleFullscreen } from "@/lib/fullscreen";
 import { importSessionFromUrl, startUrlSync } from "@/lib/share-sync";
 import {
@@ -34,14 +35,17 @@ export function Viewer() {
   // localStorage restore → optional shared-URL override → keep URL in sync.
   useEffect(() => {
     let stopSync: (() => void) | undefined;
+    let stopBridge: (() => void) | undefined;
     const unsubscribe = whenHydrated(() => {
       importSessionFromUrl();
       stopSync = startUrlSync();
+      stopBridge = startExtensionBridge();
       setReady(true);
     });
     return () => {
       unsubscribe();
       stopSync?.();
+      stopBridge?.();
     };
   }, []);
 
