@@ -12,7 +12,7 @@ function showCount({ hasViewer, count }) {
 function describe(result) {
   if (!result || result.error) return "Couldn't reach SyncGrid. Try again.";
   if (result.status === "opening") return "Added. SyncGrid is opening in the background.";
-  if (result.status === "queued") return "Added. SyncGrid will pick it up once it loads.";
+  if (result.status === "queued") return "Added. SyncGrid will pick it up in a moment.";
   if (result.added > 0) return "Added.";
   if (result.duplicate > 0) return "Already in SyncGrid.";
   if (result.full > 0) return "SyncGrid is full. Remove a video first.";

@@ -11,6 +11,7 @@ const PENDING_KEY = "pendingByTab";
 const MENU_LINK = "add-link";
 const MENU_PAGE = "add-page";
 const BADGE_COLOR = "#e11d48";
+const SITE_SCRIPT = "content-site.js";
 
 let storageQueue = Promise.resolve();
 
@@ -47,6 +48,19 @@ async function findViewerTab() {
   return tabs[0] ?? null;
 }
 
+/**
+ * Puts the relay script back into a viewer tab that outlived an extension
+ * update or reload. Once in, it pings the page, hears "ready" and collects
+ * the tab's queue, so nothing has to reload and playback carries on.
+ */
+async function reconnectViewer(tabId) {
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: [SITE_SCRIPT] });
+  } catch (error) {
+    console.warn(`SyncGrid: could not reconnect viewer tab ${tabId}`, error);
+  }
+}
+
 async function setBadge(count) {
   await chrome.action.setBadgeBackgroundColor({ color: BADGE_COLOR });
   await chrome.action.setBadgeText({ text: count > 0 ? String(count) : "" });
@@ -78,8 +92,11 @@ async function addVideos(urls, sourceTab) {
     await setBadge(result.count);
     return { status: "added", ...result };
   } catch {
-    // The viewer is still loading; it collects the queue once it is ready.
+    // Nothing answered: either the viewer is still loading and will collect
+    // the queue once ready, or it loaded before an extension update and lost
+    // its relay script.
     await queueForTab(existing.id, urls);
+    if (existing.status === "complete") await reconnectViewer(existing.id);
     return { status: "queued" };
   }
 }
@@ -111,7 +128,7 @@ async function notifyTab(tab, result) {
   }
 }
 
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener(async () => {
   chrome.contextMenus.create({
     id: MENU_LINK,
     title: "Add link to SyncGrid",
@@ -124,6 +141,10 @@ chrome.runtime.onInstalled.addListener(() => {
     contexts: ["page", "video"],
     documentUrlPatterns: VIDEO_PAGE_PATTERNS,
   });
+
+  // Viewer tabs left open across the update lost their relay script.
+  const viewers = await chrome.tabs.query({ url: VIEWER_TAB_PATTERNS, status: "complete" });
+  await Promise.all(viewers.map((tab) => reconnectViewer(tab.id)));
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
