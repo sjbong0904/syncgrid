@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "SyncGrid",
+  "version": "0.1.0",
+  "description": "Add YouTube and Twitch videos to your SyncGrid viewer without leaving the page.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "SyncGrid",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": ["activeTab", "contextMenus", "storage"],
+  "host_permissions": ["https://syncgrid.sinizlab.com/*", "http://localhost:*/*"],
+  "commands": {
+    "add-current": {
+      "suggested_key": { "default": "Alt+Shift+S" },
+      "description": "Add the current video to SyncGrid"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["content-youtube.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://syncgrid.sinizlab.com/watch*", "http://localhost:*/watch*"],
+      "js": ["content-site.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
