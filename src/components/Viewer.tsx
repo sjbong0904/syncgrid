@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AddVideoForm } from "@/components/AddVideoForm";
+import { ChatPanel } from "@/components/ChatPanel";
 import { MasterControls } from "@/components/MasterControls";
 import { PlayerGrid } from "@/components/PlayerGrid";
 import { RemovedToast } from "@/components/RemovedToast";
@@ -10,6 +11,7 @@ import { SyncGridMark } from "@/components/SyncGridMark";
 import { startExtensionBridge } from "@/lib/extension-bridge";
 import { isFullscreenElement, toggleFullscreen } from "@/lib/fullscreen";
 import { importSessionFromUrl, startUrlSync } from "@/lib/share-sync";
+import { chatChannels } from "@/lib/twitch-chat";
 import {
   pauseAll,
   playOrPauseAll,
@@ -31,6 +33,11 @@ export function Viewer() {
   const [ready, setReady] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const slots = useSessionStore((state) => state.slots);
+  const channels = useMemo(() => chatChannels(slots), [slots]);
+  // The panel only makes sense while a Twitch live tile is on the grid.
+  const isChatShown = chatOpen && channels.length > 0;
 
   // localStorage restore → optional shared-URL override → keep URL in sync.
   useEffect(() => {
@@ -126,9 +133,15 @@ export function Viewer() {
         ref={stageRef}
         className="viewer-stage flex min-h-0 flex-1 flex-col bg-zinc-950"
       >
-        <PlayerGrid isFullscreen={isFullscreen} />
+        <div className="relative flex min-h-0 flex-1">
+          <PlayerGrid isFullscreen={isFullscreen} chatChannels={isChatShown ? channels : null} />
+          {isChatShown ? <ChatPanel channels={channels} onClose={() => setChatOpen(false)} /> : null}
+        </div>
         <MasterControls
           isFullscreen={isFullscreen}
+          hasChat={channels.length > 0}
+          isChatOpen={isChatShown}
+          onToggleChat={() => setChatOpen((open) => !open)}
           onToggleFullscreen={() => {
             const stage = stageRef.current;
             if (stage) void toggleFullscreen(stage);

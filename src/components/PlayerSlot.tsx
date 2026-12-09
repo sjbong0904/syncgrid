@@ -28,6 +28,8 @@ import {
   type Slot,
 } from "@/store/session";
 import type { YTPlayer } from "@/types/youtube";
+import { NumberChip } from "@/components/ChatPanel";
+import type { ChatChannel } from "@/lib/twitch-chat";
 
 export const TILE_CHROME_HEIGHT = 34;
 
@@ -46,9 +48,11 @@ type PlayerSlotProps = {
   style?: CSSProperties;
   /** Drawn over the video area, under the info chip (the drag surface). */
   frame?: ReactNode;
+  /** While the chat panel is open: this tile's number and colour in the merged feed. */
+  chatChannel?: ChatChannel;
 };
 
-export function PlayerSlot({ slot, chrome, compact, style, frame }: PlayerSlotProps) {
+export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }: PlayerSlotProps) {
   const [adjustOpen, setAdjustOpen] = useState(false);
   // The overlay chip is only on screen while paused, so everything in it shows.
   const pinned = adjustOpen || chrome === "overlay";
@@ -371,6 +375,14 @@ export function PlayerSlot({ slot, chrome, compact, style, frame }: PlayerSlotPr
       <div className="relative min-h-0 flex-1 bg-black">
         <div ref={hostRef} className="yt-host absolute inset-0" />
         {frame}
+        {chatChannel ? (
+          // Top right, clear of the info chip; it stays while playing so a
+          // message's number can always be matched to its video.
+          <NumberChip
+            channel={chatChannel}
+            className="pointer-events-none absolute right-2 top-2 z-20 size-5 text-xs shadow"
+          />
+        ) : null}
         {slot.status === "loading" ? (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-black/70 text-sm text-zinc-400">
             Loading…

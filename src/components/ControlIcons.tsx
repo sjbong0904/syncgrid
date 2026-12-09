@@ -61,6 +61,14 @@ export function LayoutIcon({ className }: IconProps) {
   );
 }
 
+export function ChatIcon({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <path d="M4 5h16v11H9l-5 4V5Z" />
+    </Svg>
+  );
+}
+
 export function MoreIcon({ className }: IconProps) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" className={className ?? "size-4"}>
