@@ -99,7 +99,7 @@ function isVideoPage() {
 function describe(result) {
   if (!result || result.error) return "Couldn't reach SyncGrid. Try again.";
   if (result.status === "opening") return "Added. SyncGrid is opening in a background tab.";
-  if (result.status === "queued") return "Added. SyncGrid will pick it up once it loads.";
+  if (result.status === "queued") return "Added. SyncGrid will pick it up in a moment.";
   if (result.added > 0) {
     const noun = result.count === 1 ? "video" : "videos";
     return `Added to SyncGrid · ${result.count} ${noun}`;

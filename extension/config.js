@@ -36,3 +36,26 @@ const TWITCH_PAGE = /^https:\/\/(www\.)?twitch\.tv\/(videos\/\d+|[a-z0-9_]{3,25}
 export function isVideoPage(url) {
   return typeof url === "string" && (YOUTUBE_PAGE.test(url) || TWITCH_PAGE.test(url));
 }
+
+const YOUTUBE_ID = /(?:[?&]v=|youtu\.be\/|\/shorts\/|\/live\/)([\w-]{11})/;
+const TWITCH_VOD_ID = /twitch\.tv\/(?:\w+\/)?videos\/(\d+)/;
+
+/**
+ * The viewer's sourceKey for a video page URL, so a page's tab title can be
+ * matched to its tile later. Live channels are left out; their name is enough.
+ */
+export function sourceKeyOf(url) {
+  if (typeof url !== "string") return null;
+  const youtube = url.match(YOUTUBE_ID);
+  if (youtube && /youtube\.com|youtu\.be/.test(url)) return `youtube:vod:${youtube[1]}`;
+  const twitch = url.match(TWITCH_VOD_ID);
+  if (twitch) return `twitch:vod:${twitch[1]}`;
+  return null;
+}
+
+/** The page a tile's video comes from. */
+export function sourceUrl(tile) {
+  if (tile.provider === "youtube") return `https://www.youtube.com/watch?v=${tile.mediaId}`;
+  if (tile.kind === "vod") return `https://www.twitch.tv/videos/${tile.mediaId}`;
+  return `https://www.twitch.tv/${tile.mediaId}`;
+}
