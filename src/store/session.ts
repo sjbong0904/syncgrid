@@ -10,6 +10,7 @@ import {
   legacyGridToFree,
   reconcileLayout,
   visualOrder,
+  type FreeStageHint,
   type Layout,
   type PresetId,
   type Rect,
@@ -61,6 +62,7 @@ type SessionState = {
   isSyncing: boolean;
   playbackRate: number;
   layout: Layout;
+  freeStageHint: FreeStageHint | undefined;
   showTileInfo: boolean;
   lastRemoved: { slot: Slot; index: number; rect: Rect | null } | null;
   restoreRemoved: () => void;
@@ -84,6 +86,7 @@ type SessionState = {
   applyPreset: (preset: PresetId) => void;
   /** Turns the template on screen (its rects as drawn) into a free layout. */
   freezeLayout: (rects: Record<string, Rect>) => void;
+  setFreeStageHint: (hint: FreeStageHint) => void;
   setFreeRect: (id: string, rect: Rect) => void;
   raiseTile: (id: string) => void;
   setShowTileInfo: (show: boolean) => void;
@@ -233,11 +236,12 @@ export const useSessionStore = create<SessionState>()(
       isSyncing: false,
       playbackRate: 1,
       layout: EMPTY_LAYOUT,
+      freeStageHint: undefined,
       showTileInfo: true,
       lastRemoved: null,
 
       addVideos: (items) => {
-        const { slots, layout } = get();
+        const { slots, layout, freeStageHint } = get();
         const existing = new Set(slots.map((slot) => slot.sourceKey));
         const accepted: Slot[] = [];
 
@@ -256,6 +260,7 @@ export const useSessionStore = create<SessionState>()(
           layout: reconcileLayout(
             layout,
             nextSlots.map((slot) => slot.id),
+            freeStageHint,
           ),
         });
         return accepted.length;
@@ -280,10 +285,9 @@ export const useSessionStore = create<SessionState>()(
       },
 
       restoreRemoved: () => {
-        const lastRemoved = get().lastRemoved;
+        const { lastRemoved, slots, layout, freeStageHint } = get();
         if (lastRemoved === null) return;
 
-        const { slots, layout } = get();
         const { slot, index, rect } = lastRemoved;
         if (
           slots.length >= MAX_SLOTS ||
@@ -315,6 +319,7 @@ export const useSessionStore = create<SessionState>()(
           layout: reconcileLayout(
             { ...layout, rects },
             nextSlots.map((item) => item.id),
+            freeStageHint,
           ),
           lastRemoved: null,
         });
@@ -451,6 +456,18 @@ export const useSessionStore = create<SessionState>()(
             slots.map((slot) => slot.id),
           ),
         });
+      },
+
+      setFreeStageHint: (hint) => {
+        const current = get().freeStageHint;
+        if (
+          current &&
+          current.aspect === hint.aspect &&
+          current.chrome === hint.chrome &&
+          current.insetTop === hint.insetTop &&
+          current.insetBottom === hint.insetBottom
+        ) return;
+        set({ freeStageHint: hint });
       },
 
       setFreeRect: (id, rect) => {

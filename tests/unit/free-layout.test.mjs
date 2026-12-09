@@ -5,6 +5,7 @@ import {
   FREE_SCALE,
   applyFreeDrag,
   bringToFront,
+  findFreeSpot,
   freezeRects,
   layoutOrder,
   legacyGridToFree,
@@ -93,6 +94,51 @@ test("reconcileLayout replaces free rects that leave the stage", () => {
   const layout = { preset: "free", rects: { a: { x: 9000, y: 0, w: 4000, h: 4000 } }, order: [] };
   const rect = reconcileLayout(layout, ["a"]).rects.a;
   assert.ok(rect.x + rect.w <= FREE_SCALE);
+});
+
+test("reconcileLayout puts a new tile beside an existing tile", () => {
+  const layout = {
+    preset: "free",
+    rects: { a: { x: 0, y: 0, w: 5000, h: 5000 } },
+    order: ["a"],
+  };
+  const { rects } = reconcileLayout(layout, ["b", "a"]);
+  assert.deepEqual(rects.b, { x: 5000, y: 0, w: 4000, h: 4000 });
+  assert.deepEqual(rects.a, layout.rects.a);
+});
+
+test("reconcileLayout accounts for the stage aspect, info bar, and both insets", () => {
+  const { rects } = reconcileLayout(
+    { preset: "free", rects: {}, order: [] },
+    ["a"],
+    { aspect: 32 / 9, chrome: 250, insetTop: 1000.5, insetBottom: 2000.5 },
+  );
+  assert.deepEqual(rects.a, { x: 0, y: 1001, w: 3000, h: 6250 });
+});
+
+test("findFreeSpot shrinks the tile when the default width does not fit", () => {
+  const rect = findFreeSpot([{ x: 0, y: 0, w: 6500, h: FREE_SCALE }]);
+  assert.deepEqual(rect, { x: 6500, y: 0, w: 3500, h: 3500 });
+});
+
+test("reconcileLayout falls back to cascading when the stage is full", () => {
+  const fullStage = { x: 0, y: 0, w: FREE_SCALE, h: FREE_SCALE };
+  assert.equal(findFreeSpot([fullStage]), null);
+  const { rects } = reconcileLayout(
+    { preset: "free", rects: { a: fullStage }, order: ["a"] },
+    ["a", "b"],
+  );
+  assert.deepEqual(rects.b, { x: 800, y: 800, w: 4000, h: 4000 });
+});
+
+test("reconcileLayout places multiple new tiles without overlap", () => {
+  const { rects } = reconcileLayout({ preset: "free", rects: {}, order: [] }, ["a", "b", "c", "d"]);
+  assert.deepEqual(rects, {
+    a: { x: 0, y: 0, w: 4000, h: 4000 },
+    b: { x: 4000, y: 0, w: 4000, h: 4000 },
+    c: { x: 0, y: 4000, w: 4000, h: 4000 },
+    d: { x: 4000, y: 4000, w: 4000, h: 4000 },
+  });
 });
 
 test("templates keep no rects and list every id once", () => {

@@ -14,7 +14,7 @@ import {
   useRaiseOnPlayerFocus,
   useTileDrag,
 } from "@/components/TileFrame";
-import { templateRects, tilePlacement, type FreeHandle } from "@/lib/layouts";
+import { FREE_SCALE, templateRects, tilePlacement, type FreeHandle } from "@/lib/layouts";
 import type { ChatChannel } from "@/lib/twitch-chat";
 import { useSessionStore } from "@/store/session";
 
@@ -87,7 +87,20 @@ export function PlayerGrid({ isFullscreen, reservedTop, reservedBottom, chatChan
   // when letterboxed black meets black.
   const gap = flush ? 1 : 6;
   const padding = flush ? 0 : 8;
+  const insetTop = Math.max(0, reservedTop - padding);
+  const insetBottom = Math.max(0, reservedBottom - padding);
   const isFree = layout.preset === "free";
+
+  useEffect(() => {
+    if (stage.width <= 0 || stage.height <= 0) return;
+    const toY = (px: number) => (px / stage.height) * FREE_SCALE;
+    useSessionStore.getState().setFreeStageHint({
+      aspect: stage.width / stage.height,
+      chrome: toY(chromePx),
+      insetTop: toY(insetTop),
+      insetBottom: toY(insetBottom),
+    });
+  }, [stage.width, stage.height, chromePx, insetTop, insetBottom]);
 
   // Auto on a narrow portrait screen: stack the videos instead of squeezing
   // them into columns. Display-only, so the saved/shared layout stays "auto".
@@ -104,8 +117,8 @@ export function PlayerGrid({ isFullscreen, reservedTop, reservedBottom, chatChan
             height: stage.height,
             chrome: chromePx,
             gap,
-            insetTop: Math.max(0, reservedTop - padding),
-            insetBottom: Math.max(0, reservedBottom - padding),
+            insetTop,
+            insetBottom,
           },
         );
 
