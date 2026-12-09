@@ -216,20 +216,23 @@ export function createTwitchPlayer(
 }
 
 /**
- * Twitch ignores play() while anything is drawn over its player, even for an
- * instant (a tile chip still fading out, say), so a start that didn't take is
- * asked again a few times.
+ * Twitch ignores play() while anything is drawn over its player, and it
+ * learns that the cover is gone only a moment later: a player that was under
+ * the paused tile chip can start, then pause itself up to a second or more
+ * after the chip went away. So for a while after play() the player is checked
+ * and started again whenever it is found paused.
  */
-const PLAY_RETRY_MS = [400, 1000, 2000];
+const PLAY_WATCH_MS = 5000;
+const PLAY_CHECK_MS = 250;
 
 export function wrapTwitchPlayer(
   player: TwitchPlayer,
   kind: "vod" | "live",
 ): import("@/lib/media").MediaPlayer {
-  let retryTimers: number[] = [];
+  let watchTimer: number | undefined;
   const cancelRetries = () => {
-    for (const timer of retryTimers) window.clearTimeout(timer);
-    retryTimers = [];
+    window.clearInterval(watchTimer);
+    watchTimer = undefined;
   };
   return {
     provider: "twitch",
@@ -237,15 +240,18 @@ export function wrapTwitchPlayer(
     play: () => {
       cancelRetries();
       player.play();
-      retryTimers = PLAY_RETRY_MS.map((delay) =>
-        window.setTimeout(() => {
-          try {
-            if (player.isPaused()) player.play();
-          } catch {
-            // Not ready yet; the next retry or the user's click starts it.
-          }
-        }, delay),
-      );
+      const watchUntil = Date.now() + PLAY_WATCH_MS;
+      watchTimer = window.setInterval(() => {
+        if (Date.now() >= watchUntil) {
+          cancelRetries();
+          return;
+        }
+        try {
+          if (player.isPaused()) player.play();
+        } catch {
+          // Not ready yet; the next check or the user's click starts it.
+        }
+      }, PLAY_CHECK_MS);
     },
     pause: () => {
       cancelRetries();
