@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { TwitchGlitchIcon } from "@/components/ControlIcons";
 import { getTwitchParents } from "@/lib/twitch";
 import { startTwitchSignIn } from "@/lib/twitch-auth";
@@ -16,12 +23,23 @@ import {
   type ChatMessage,
   type ChatStatus,
 } from "@/lib/twitch-chat";
-import { useChatStore } from "@/store/chat";
+import { DEFAULT_CHAT_WIDTH, useChatStore } from "@/store/chat";
 
 /** Messages kept in the merged feed; older ones scroll away. */
 const FEED_LIMIT = 300;
 /** Within this many pixels of the bottom, new messages keep the feed pinned. */
 const STICK_PX = 48;
+/** How narrow and wide the panel can be dragged. */
+const MIN_CHAT_WIDTH = 260;
+const MAX_CHAT_WIDTH = 640;
+/** Arrow keys on the width handle move it this far. */
+const WIDTH_KEY_STEP = 16;
+/** The message box grows with its text up to this height, then scrolls. */
+const MAX_COMPOSER_HEIGHT = 120;
+
+function clampWidth(width: number): number {
+  return Math.round(Math.min(MAX_CHAT_WIDTH, Math.max(MIN_CHAT_WIDTH, width)));
+}
 
 type ChatPanelProps = {
   channels: ChatChannel[];
@@ -36,12 +54,15 @@ export function ChatPanel({ channels, onClose }: ChatPanelProps) {
   const activeTab = tab === "all" || channels.some((c) => c.login === tab) ? tab : "all";
   const { feed, status, send } = useMergedChat(channels);
   const hiddenLogins = useChatStore((state) => state.hiddenLogins);
+  const width = useChatStore((state) => clampWidth(state.chatWidth));
 
   return (
     <aside
       aria-label="Twitch chat"
-      className="flex min-h-0 w-80 shrink-0 flex-col border-l border-zinc-800 bg-zinc-950 max-sm:absolute max-sm:inset-y-0 max-sm:right-0 max-sm:z-40 max-sm:w-full"
+      style={{ "--chat-width": `${width}px` } as CSSProperties}
+      className="relative flex min-h-0 w-[var(--chat-width)] shrink-0 flex-col border-l border-zinc-800 bg-zinc-950 max-sm:absolute max-sm:inset-y-0 max-sm:right-0 max-sm:z-40 max-sm:w-full"
     >
+      <WidthHandle width={width} />
       <div className="flex items-center gap-1 border-b border-zinc-800 px-2 py-1.5">
         <div role="tablist" aria-label="Chat channels" className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
           <TabButton selected={activeTab === "all"} onClick={() => setTab("all")} title="All channels in one feed">
@@ -93,6 +114,53 @@ export function ChatPanel({ channels, onClose }: ChatPanelProps) {
         />
       )}
     </aside>
+  );
+}
+
+/**
+ * Drag the panel's left edge to resize it. It stays inside the panel: Twitch
+ * stops a player that anything overlaps, so nothing may reach over the tiles.
+ * Pointer capture keeps the drag going while the pointer crosses a video.
+ */
+function WidthHandle({ width }: { width: number }) {
+  const setChatWidth = useChatStore((state) => state.setChatWidth);
+  const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
+
+  function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragRef.current = { startX: event.clientX, startWidth: width };
+  }
+
+  function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const drag = dragRef.current;
+    if (!drag) return;
+    setChatWidth(clampWidth(drag.startWidth + drag.startX - event.clientX));
+  }
+
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize chat"
+      aria-valuenow={width}
+      aria-valuemin={MIN_CHAT_WIDTH}
+      aria-valuemax={MAX_CHAT_WIDTH}
+      tabIndex={0}
+      title="Drag to resize · double-click to reset"
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={() => (dragRef.current = null)}
+      onPointerCancel={() => (dragRef.current = null)}
+      onDoubleClick={() => setChatWidth(DEFAULT_CHAT_WIDTH)}
+      onKeyDown={(event) => {
+        const step = event.key === "ArrowLeft" ? WIDTH_KEY_STEP : event.key === "ArrowRight" ? -WIDTH_KEY_STEP : 0;
+        if (!step) return;
+        event.preventDefault();
+        setChatWidth(clampWidth(width + step));
+      }}
+      className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-col-resize touch-none hover:bg-zinc-700 focus-visible:bg-zinc-600 focus-visible:outline-none max-sm:hidden"
+    />
   );
 }
 
@@ -283,8 +351,17 @@ function Composer({
   const [target, setTarget] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const boxRef = useRef<HTMLTextAreaElement>(null);
   // Fall back to the first channel when the chosen one is removed or left out.
   const current = channels.find((channel) => channel.login === target) ?? channels[0];
+
+  // Grow with the text, a line at a time, up to a few lines.
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    if (!box) return;
+    box.style.height = "auto";
+    box.style.height = `${Math.min(box.scrollHeight, MAX_COMPOSER_HEIGHT)}px`;
+  }, [text, auth]);
 
   if (!auth) {
     return (
@@ -320,18 +397,20 @@ function Composer({
 
   return (
     <div className="border-t border-zinc-800 px-2 py-2">
-      <div className="flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-1.5 focus-within:border-zinc-600">
+      <div className="flex items-end gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-1.5 focus-within:border-zinc-600">
         <button
           type="button"
           onClick={() => cycle(1)}
           title={`Sending to ${current.login} · Tab for the next channel`}
           aria-label={`Sending to ${current.login}. Change channel`}
-          className="inline-flex shrink-0 items-center gap-1 rounded py-1 text-[11px] text-zinc-300 hover:text-zinc-100"
+          className="inline-flex shrink-0 items-center gap-1 rounded py-1.5 text-[11px] text-zinc-300 hover:text-zinc-100"
         >
           <ChannelChip channel={current} />
           <span className="max-w-20 truncate">{current.login}</span>
         </button>
-        <input
+        <textarea
+          ref={boxRef}
+          rows={1}
           value={text}
           maxLength={MAX_CHAT_LENGTH}
           disabled={!isConnected}
@@ -347,7 +426,8 @@ function Composer({
           }}
           placeholder={isConnected ? `Message ${current.login}` : "Connecting…"}
           aria-label={`Message to ${current.login}`}
-          className="min-w-0 flex-1 bg-transparent py-1.5 text-[13px] text-zinc-100 outline-none placeholder:text-zinc-500 disabled:opacity-60"
+          // Twitch takes one line per message; long ones wrap here instead.
+          className="min-w-0 flex-1 resize-none bg-transparent py-1.5 text-[13px] leading-5 text-zinc-100 outline-none placeholder:text-zinc-500 disabled:opacity-60"
         />
       </div>
       <div className="mt-1 flex items-center justify-between gap-2 px-0.5 text-[11px] text-zinc-500">
