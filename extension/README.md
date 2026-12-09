@@ -2,7 +2,7 @@
 
 Adds YouTube and Twitch videos to the SyncGrid viewer without leaving the page.
 
-- **Add:** the "Add to SyncGrid" button on YouTube video pages, the right-click menu on video links and pages, the toolbar popup, or `Alt+Shift+S`.
+- **Add:** the SyncGrid button in front of the like button on YouTube video pages, the right-click menu on video links and pages, the toolbar popup, or `Alt+Shift+S`.
 - **Where it goes:** the most recently used viewer tab. With none open, a viewer opens in a background tab next to the current one, so the current tab keeps focus.
 - **Go:** the toast's Go button and the popup's "Go to SyncGrid" only switch to the viewer tab.
 - The toolbar badge shows how many videos the viewer holds.
