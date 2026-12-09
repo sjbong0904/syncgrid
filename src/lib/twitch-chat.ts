@@ -253,6 +253,25 @@ export function toChatEvent(message: IrcMessage): ChatEvent | null {
     };
   }
 
+  // Twitch's replies to what the signed-in user sent: slow mode, followers
+  // only, and so on. Notices for "*" concern the login and are handled by
+  // the client.
+  if (command === "NOTICE" && channel && channel !== "*") {
+    return {
+      type: "message",
+      message: {
+        id: `${channel}:notice:${tags["msg-id"] ?? ""}:${Date.now()}`,
+        channel,
+        login: "",
+        displayName: "",
+        color: "",
+        parts: [{ type: "text", text: params[1] ?? "" }],
+        isAction: false,
+        isNotice: true,
+      },
+    };
+  }
+
   if (command === "CLEARMSG" && tags["target-msg-id"]) {
     return { type: "delete", channel, id: tags["target-msg-id"] };
   }
@@ -285,7 +304,47 @@ export function applyChatEvent(feed: ChatMessage[], event: ChatEvent, limit: num
 }
 
 // ---------------------------------------------------------------------------
-// Read-only connection
+// Sending
+
+/** Twitch rejects chat messages longer than this. */
+export const MAX_CHAT_LENGTH = 500;
+
+/** One line, trimmed to Twitch's limit; `/me text` becomes an action. */
+function readOutgoing(text: string): { clean: string; action: RegExpExecArray | null } {
+  const clean = text.replace(/[\r\n]+/g, " ").trim().slice(0, MAX_CHAT_LENGTH);
+  return { clean, action: /^\/me\s+(.+)$/i.exec(clean) };
+}
+
+/** The IRC line that sends `text` to a channel, or null when there is nothing to send. */
+export function outgoingLine(channel: string, text: string): string | null {
+  const { clean, action } = readOutgoing(text);
+  if (!clean) return null;
+  const body = action ? `\u0001ACTION ${action[1]}\u0001` : clean;
+  return `PRIVMSG #${channel.toLowerCase()} :${body}`;
+}
+
+export type ChatIdentity = { login: string; displayName: string; color: string };
+
+/**
+ * What the user just sent, as a feed message. Twitch doesn't echo a sender's
+ * own messages back over IRC, so the feed adds it itself.
+ */
+export function ownMessage(channel: string, text: string, identity: ChatIdentity, sentAt: number): ChatMessage {
+  const { clean, action } = readOutgoing(text);
+  return {
+    id: `own:${channel}:${sentAt}`,
+    channel: channel.toLowerCase(),
+    login: identity.login,
+    displayName: identity.displayName || identity.login,
+    color: identity.color,
+    parts: [{ type: "text", text: action ? action[1] : clean }],
+    isAction: action !== null,
+    isNotice: false,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Connection
 
 const IRC_URL = "wss://irc-ws.chat.twitch.tv:443";
 const RECONNECT_MIN_MS = 1000;
@@ -293,14 +352,19 @@ const RECONNECT_MAX_MS = 30000;
 
 export type ChatStatus = "connecting" | "connected" | "disconnected";
 
+export type ChatCredentials = { login: string; token: string };
+
 type ChatClientOptions = {
   onEvent: (event: ChatEvent) => void;
   onStatus: (status: ChatStatus) => void;
+  /** Twitch refused the token: it was revoked or expired. */
+  onAuthFailed?: () => void;
 };
 
 /**
- * Joins channels anonymously (a `justinfan` nick), which Twitch serves
- * read-only: no account, token or server of ours is involved.
+ * Without credentials, joins channels anonymously (a `justinfan` nick),
+ * which Twitch serves read-only. With a signed-in user's token the same
+ * connection can also send.
  */
 export class TwitchChatClient {
   private socket: WebSocket | null = null;
@@ -309,6 +373,8 @@ export class TwitchChatClient {
   private retryMs = RECONNECT_MIN_MS;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
+  private credentials: ChatCredentials | null = null;
+  private identity: ChatIdentity | null = null;
   private readonly options: ChatClientOptions;
 
   constructor(options: ChatClientOptions) {
@@ -328,6 +394,39 @@ export class TwitchChatClient {
     if (this.socket.readyState === WebSocket.OPEN) this.syncJoins();
   }
 
+  /** Switches between anonymous and signed-in by reconnecting. */
+  setCredentials(credentials: ChatCredentials | null): void {
+    const same =
+      credentials?.login === this.credentials?.login && credentials?.token === this.credentials?.token;
+    if (same) return;
+    this.credentials = credentials;
+    this.identity = credentials
+      ? { login: credentials.login, displayName: credentials.login, color: "" }
+      : null;
+    if (this.socket) {
+      this.disconnect();
+      this.connect();
+    }
+  }
+
+  /** True when a signed-in connection is up and has joined the channel. */
+  canSend(channel: string): boolean {
+    return (
+      this.credentials !== null &&
+      this.socket?.readyState === WebSocket.OPEN &&
+      this.joined.has(channel.toLowerCase())
+    );
+  }
+
+  /** Sends a chat message and adds it to the feed. False when it could not be sent. */
+  send(channel: string, text: string): boolean {
+    const line = outgoingLine(channel, text);
+    if (!line || !this.identity || !this.canSend(channel)) return false;
+    this.socket?.send(line);
+    this.options.onEvent({ type: "message", message: ownMessage(channel, text, this.identity, Date.now()) });
+    return true;
+  }
+
   close(): void {
     this.closed = true;
     this.disconnect();
@@ -342,8 +441,13 @@ export class TwitchChatClient {
 
     socket.onopen = () => {
       socket.send("CAP REQ :twitch.tv/tags twitch.tv/commands");
-      socket.send("PASS SCHMOOPIIE");
-      socket.send(`NICK justinfan${Math.floor(10000 + Math.random() * 80000)}`);
+      if (this.credentials) {
+        socket.send(`PASS oauth:${this.credentials.token}`);
+        socket.send(`NICK ${this.credentials.login}`);
+      } else {
+        socket.send("PASS SCHMOOPIIE");
+        socket.send(`NICK justinfan${Math.floor(10000 + Math.random() * 80000)}`);
+      }
     };
     socket.onmessage = (event) => {
       if (typeof event.data !== "string") return;
@@ -373,6 +477,28 @@ export class TwitchChatClient {
       case "RECONNECT":
         socket.close();
         return;
+      case "GLOBALUSERSTATE":
+      case "USERSTATE":
+        // How the signed-in user looks in chat, for the messages they send.
+        if (this.identity) {
+          this.identity = {
+            login: this.identity.login,
+            displayName: message.tags["display-name"] || this.identity.displayName,
+            color: message.tags.color ?? this.identity.color,
+          };
+        }
+        return;
+      case "NOTICE":
+        if (message.params[0] === "*" && /authentication failed|improperly formatted auth/i.test(message.params[1] ?? "")) {
+          // Fall back to reading anonymously; the panel asks to sign in again.
+          this.credentials = null;
+          this.identity = null;
+          this.options.onAuthFailed?.();
+          this.disconnect();
+          this.connect();
+          return;
+        }
+        break;
     }
     const chatEvent = toChatEvent(message);
     if (chatEvent) this.options.onEvent(chatEvent);

@@ -6,6 +6,9 @@ import {
   chatChannels,
   parseIrcLine,
   readableNameColor,
+  outgoingLine,
+  ownMessage,
+  MAX_CHAT_LENGTH,
   splitEmotes,
   toChatEvent,
   twitchChatEmbedUrl,
@@ -131,4 +134,28 @@ test("dark name colours are lifted so they read on the dark panel", () => {
   assert.notEqual(readableNameColor("#0000FF"), "#0000ff");
   assert.equal(readableNameColor(""), "#d4d4d8");
   assert.equal(readableNameColor("blue"), "#d4d4d8");
+});
+
+test("sending builds one PRIVMSG line and turns /me into an action", () => {
+  assert.equal(outgoingLine("Alpha", "  hello\r\nthere "), "PRIVMSG #alpha :hello there");
+  assert.equal(outgoingLine("alpha", "/me waves"), "PRIVMSG #alpha :\u0001ACTION waves\u0001");
+  assert.equal(outgoingLine("alpha", "   "), null);
+  assert.equal(outgoingLine("alpha", "x".repeat(600)).length, "PRIVMSG #alpha :".length + MAX_CHAT_LENGTH);
+});
+
+test("a sent message is added to the feed as the signed-in user", () => {
+  const message = ownMessage("Alpha", "/me waves", { login: "me", displayName: "Me", color: "#123456" }, 5);
+  assert.equal(message.channel, "alpha");
+  assert.equal(message.displayName, "Me");
+  assert.equal(message.isAction, true);
+  assert.deepEqual(message.parts, [{ type: "text", text: "waves" }]);
+});
+
+test("Twitch's refusals for a channel show up in that channel's feed", () => {
+  const event = toChatEvent(
+    parseIrcLine("@msg-id=msg_followersonly :tmi.twitch.tv NOTICE #alpha :This room is in followers-only mode."),
+  );
+  assert.equal(event.message.channel, "alpha");
+  assert.equal(event.message.isNotice, true);
+  assert.equal(toChatEvent(parseIrcLine(":tmi.twitch.tv NOTICE * :Login authentication failed")), null);
 });

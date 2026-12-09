@@ -3,7 +3,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TwitchGlitchIcon } from "@/components/ControlIcons";
 import { getTwitchParents } from "@/lib/twitch";
+import { startTwitchSignIn } from "@/lib/twitch-auth";
+import { dropExpiredTwitchAuth, signOutOfTwitch } from "@/lib/twitch-auth-session";
 import {
+  MAX_CHAT_LENGTH,
   TwitchChatClient,
   applyChatEvent,
   emoteImageUrl,
@@ -31,7 +34,7 @@ export function ChatPanel({ channels, onClose }: ChatPanelProps) {
   const [tab, setTab] = useState<Tab>("all");
   // A channel's tab goes away when its tile is removed.
   const activeTab = tab === "all" || channels.some((c) => c.login === tab) ? tab : "all";
-  const { feed, status } = useMergedChat(channels);
+  const { feed, status, send } = useMergedChat(channels);
   const hiddenLogins = useChatStore((state) => state.hiddenLogins);
 
   return (
@@ -79,6 +82,7 @@ export function ChatPanel({ channels, onClose }: ChatPanelProps) {
           feed={feed}
           status={status}
           channels={channels.filter((channel) => !hiddenLogins.includes(channel.login))}
+          onSend={send}
         />
       ) : (
         <iframe
@@ -142,17 +146,22 @@ export function ChannelChip({
   );
 }
 
-/** One read-only connection for every channel, kept while the panel is open. */
+/**
+ * One connection for every channel, kept while the panel is open: anonymous
+ * and read-only, or as the signed-in Twitch user so it can also send.
+ */
 function useMergedChat(channels: ChatChannel[]) {
   const [feed, setFeed] = useState<ChatMessage[]>([]);
   const [status, setStatus] = useState<ChatStatus>("connecting");
   const clientRef = useRef<TwitchChatClient | null>(null);
   const logins = channels.map((channel) => channel.login).join(",");
+  const auth = useChatStore((state) => state.twitchAuth);
 
   useEffect(() => {
     const client = new TwitchChatClient({
       onEvent: (event) => setFeed((current) => applyChatEvent(current, event, FEED_LIMIT)),
       onStatus: setStatus,
+      onAuthFailed: dropExpiredTwitchAuth,
     });
     clientRef.current = client;
     return () => {
@@ -167,17 +176,26 @@ function useMergedChat(channels: ChatChannel[]) {
     clientRef.current?.setChannels(logins ? logins.split(",") : []);
   }, [logins]);
 
-  return { feed, status };
+  const token = auth?.token;
+  const login = auth?.login;
+  useEffect(() => {
+    clientRef.current?.setCredentials(token && login ? { token, login } : null);
+  }, [token, login]);
+
+  const send = (channel: string, text: string) => clientRef.current?.send(channel, text) ?? false;
+  return { feed, status, send };
 }
 
 function MergedFeed({
   feed,
   status,
   channels,
+  onSend,
 }: {
   feed: ChatMessage[];
   status: ChatStatus;
   channels: ChatChannel[];
+  onSend: (channel: string, text: string) => boolean;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const [isPinned, setIsPinned] = useState(true);
@@ -195,43 +213,156 @@ function MergedFeed({
   }
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
-      <div
-        ref={listRef}
-        onScroll={onScroll}
-        role="log"
-        aria-live="off"
-        className="min-h-0 flex-1 space-y-px overflow-y-auto py-1 text-[13px] leading-5"
-      >
-        {feed.length === 0 ? (
-          <p className="px-3 py-4 text-xs text-zinc-500">
-            {channels.length === 0
-              ? "Every channel is left out of All. Turn one back on from its tile."
-              : status === "connected"
-              ? "Waiting for messages…"
-              : status === "connecting"
-                ? "Connecting to Twitch chat…"
-                : "Chat disconnected. Reconnecting…"}
-          </p>
-        ) : null}
-        {feed.map((message) => {
-          const channel = byLogin.get(message.channel);
-          if (!channel) return null;
-          return <FeedRow key={`${message.channel}:${message.id}`} message={message} channel={channel} />;
-        })}
-      </div>
-      {!isPinned ? (
-        <button
-          type="button"
-          onClick={() => setIsPinned(true)}
-          className="absolute inset-x-0 bottom-2 mx-auto w-fit rounded-full bg-zinc-800 px-3 py-1 text-xs text-zinc-100 shadow hover:bg-zinc-700"
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={listRef}
+          onScroll={onScroll}
+          role="log"
+          aria-live="off"
+          className="min-h-0 flex-1 space-y-px overflow-y-auto py-1 text-[13px] leading-5"
         >
-          Latest messages
-        </button>
-      ) : null}
+          {feed.length === 0 ? (
+            <p className="px-3 py-4 text-xs text-zinc-500">
+              {channels.length === 0
+                ? "Every channel is left out of All. Turn one back on from its tile."
+                : status === "connected"
+                ? "Waiting for messages…"
+                : status === "connecting"
+                  ? "Connecting to Twitch chat…"
+                  : "Chat disconnected. Reconnecting…"}
+            </p>
+          ) : null}
+          {feed.map((message) => {
+            const channel = byLogin.get(message.channel);
+            if (!channel) return null;
+            return <FeedRow key={`${message.channel}:${message.id}`} message={message} channel={channel} />;
+          })}
+        </div>
+        {!isPinned ? (
+          <button
+            type="button"
+            onClick={() => setIsPinned(true)}
+            className="absolute inset-x-0 bottom-2 mx-auto w-fit rounded-full bg-zinc-800 px-3 py-1 text-xs text-zinc-100 shadow hover:bg-zinc-700"
+          >
+            Latest messages
+          </button>
+        ) : null}
+      </div>
       {feed.length > 0 && status !== "connected" ? (
         <p className="border-t border-zinc-800 px-3 py-1 text-[11px] text-zinc-500">Reconnecting to Twitch chat…</p>
       ) : null}
+      <Composer
+        channels={channels}
+        isConnected={status === "connected"}
+        onSend={(channel, text) => {
+          const sent = onSend(channel, text);
+          if (sent) setIsPinned(true);
+          return sent;
+        }}
+      />
+    </div>
+  );
+}
+
+/**
+ * Message box under the merged feed. Tab / Shift+Tab pick the channel the
+ * message goes to, so one box can talk in every room.
+ */
+function Composer({
+  channels,
+  isConnected,
+  onSend,
+}: {
+  channels: ChatChannel[];
+  isConnected: boolean;
+  onSend: (channel: string, text: string) => boolean;
+}) {
+  const auth = useChatStore((state) => state.twitchAuth);
+  const notice = useChatStore((state) => state.authNotice);
+  const [target, setTarget] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  // Fall back to the first channel when the chosen one is removed or left out.
+  const current = channels.find((channel) => channel.login === target) ?? channels[0];
+
+  if (!auth) {
+    return (
+      <div className="border-t border-zinc-800 px-3 py-2">
+        {notice ? <p className="mb-1.5 text-[11px] text-amber-300">{notice}</p> : null}
+        <button
+          type="button"
+          onClick={startTwitchSignIn}
+          className="w-full rounded-md bg-zinc-800 px-3 py-1.5 text-xs text-zinc-100 hover:bg-zinc-700"
+        >
+          Sign in with Twitch to chat
+        </button>
+      </div>
+    );
+  }
+
+  if (!current) return null;
+
+  function cycle(step: number) {
+    const index = channels.findIndex((channel) => channel.login === current.login);
+    setTarget(channels[(index + step + channels.length) % channels.length].login);
+  }
+
+  function submit() {
+    if (!text.trim()) return;
+    if (onSend(current.login, text)) {
+      setText("");
+      setError(null);
+    } else {
+      setError("Not connected to this chat yet. Try again in a moment.");
+    }
+  }
+
+  return (
+    <div className="border-t border-zinc-800 px-2 py-2">
+      <div className="flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-1.5 focus-within:border-zinc-600">
+        <button
+          type="button"
+          onClick={() => cycle(1)}
+          title={`Sending to ${current.login} · Tab for the next channel`}
+          aria-label={`Sending to ${current.login}. Change channel`}
+          className="inline-flex shrink-0 items-center gap-1 rounded py-1 text-[11px] text-zinc-300 hover:text-zinc-100"
+        >
+          <ChannelChip channel={current} />
+          <span className="max-w-20 truncate">{current.login}</span>
+        </button>
+        <input
+          value={text}
+          maxLength={MAX_CHAT_LENGTH}
+          disabled={!isConnected}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Tab" && channels.length > 1) {
+              event.preventDefault();
+              cycle(event.shiftKey ? -1 : 1);
+            } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              submit();
+            }
+          }}
+          placeholder={isConnected ? `Message ${current.login}` : "Connecting…"}
+          aria-label={`Message to ${current.login}`}
+          className="min-w-0 flex-1 bg-transparent py-1.5 text-[13px] text-zinc-100 outline-none placeholder:text-zinc-500 disabled:opacity-60"
+        />
+      </div>
+      <div className="mt-1 flex items-center justify-between gap-2 px-0.5 text-[11px] text-zinc-500">
+        <span className="truncate">
+          {error ?? (
+            <>
+              Chatting as <span className="text-zinc-300">{auth.login}</span>
+              {channels.length > 1 ? " · Tab switches channel" : ""}
+            </>
+          )}
+        </span>
+        <button type="button" onClick={() => void signOutOfTwitch()} className="shrink-0 hover:text-zinc-200">
+          Sign out
+        </button>
+      </div>
     </div>
   );
 }

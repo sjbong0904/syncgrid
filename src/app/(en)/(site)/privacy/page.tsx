@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   description: `How ${SITE_NAME} handles data, cookies, embedded players and advertising.`,
 };
 
-const EFFECTIVE_DATE = "November 28, 2026";
+const EFFECTIVE_DATE = "December 9, 2026";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -44,8 +44,10 @@ export default function PrivacyPage() {
         <Section title="Data stored in your browser">
           <p>
             Your current session — the video links you added, their labels and
-            offsets, your layout and display preferences — is saved in your
-            browser&apos;s local storage so it is still there when you come back.
+            offsets, your layout and display preferences, which channels you
+            left out of the merged chat and, if you signed in with Twitch, your
+            Twitch access token — is saved in your browser&apos;s local storage
+            so it is still there when you come back.
             It stays on your device and is not sent to our servers. You can
             remove it with <em>Reset</em> in the viewer or by clearing your
             browser&apos;s site data.
@@ -84,6 +86,23 @@ export default function PrivacyPage() {
             Twitch videos and channels play in Twitch&apos;s official embedded
             player, which may collect data and set cookies as described in the{" "}
             <A href="https://www.twitch.tv/p/legal/privacy-notice/">Twitch Privacy Notice</A>.
+          </p>
+          <p>
+            The chat panel reads public Twitch chat for the live channels you
+            added, straight from Twitch to your browser. Each channel&apos;s own
+            tab shows Twitch&apos;s embedded chat.
+          </p>
+          <p>
+            Signing in with Twitch is optional and only needed to send chat
+            messages. Twitch then gives your browser an access token that lets
+            {" "}{SITE_NAME} read and send chat as you (the <code>chat:read</code>
+            {" "}and <code>chat:edit</code> permissions) and shows your Twitch
+            username in the panel. The token is kept in your browser&apos;s local storage,
+            checked with Twitch when you open the viewer and every hour, and is
+            never sent to our servers. Messages you send go straight from your
+            browser to Twitch. <em>Sign out</em> in the chat panel removes the
+            token and asks Twitch to revoke it; you can also disconnect{" "}
+            {SITE_NAME} under Connections in your Twitch settings.
           </p>
         </Section>
 

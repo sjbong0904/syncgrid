@@ -11,6 +11,7 @@ import { SyncGridMark } from "@/components/SyncGridMark";
 import { startExtensionBridge } from "@/lib/extension-bridge";
 import { isFullscreenElement, toggleFullscreen } from "@/lib/fullscreen";
 import { importSessionFromUrl, startUrlSync } from "@/lib/share-sync";
+import { finishTwitchSignIn, startTwitchTokenChecks } from "@/lib/twitch-auth-session";
 import { chatChannels } from "@/lib/twitch-chat";
 import {
   pauseAll,
@@ -44,6 +45,9 @@ export function Viewer() {
     let stopSync: (() => void) | undefined;
     let stopBridge: (() => void) | undefined;
     const unsubscribe = whenHydrated(() => {
+      // Back from Twitch's sign-in page: reopen the chat the user signed in
+      // from. Runs first, since URL sync would drop the reply in the fragment.
+      if (finishTwitchSignIn()) setChatOpen(true);
       importSessionFromUrl();
       stopSync = startUrlSync();
       stopBridge = startExtensionBridge();
@@ -55,6 +59,8 @@ export function Viewer() {
       stopBridge?.();
     };
   }, []);
+
+  useEffect(() => startTwitchTokenChecks(), []);
 
   useEffect(() => {
     function syncFullscreen() {
