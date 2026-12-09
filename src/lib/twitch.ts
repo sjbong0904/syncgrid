@@ -215,15 +215,42 @@ export function createTwitchPlayer(
   return new window.Twitch.Player(elementId, options);
 }
 
+/**
+ * Twitch ignores play() while anything is drawn over its player, even for an
+ * instant (a tile chip still fading out, say), so a start that didn't take is
+ * asked again a few times.
+ */
+const PLAY_RETRY_MS = [400, 1000, 2000];
+
 export function wrapTwitchPlayer(
   player: TwitchPlayer,
   kind: "vod" | "live",
 ): import("@/lib/media").MediaPlayer {
+  let retryTimers: number[] = [];
+  const cancelRetries = () => {
+    for (const timer of retryTimers) window.clearTimeout(timer);
+    retryTimers = [];
+  };
   return {
     provider: "twitch",
     canSeek: kind === "vod",
-    play: () => player.play(),
-    pause: () => player.pause(),
+    play: () => {
+      cancelRetries();
+      player.play();
+      retryTimers = PLAY_RETRY_MS.map((delay) =>
+        window.setTimeout(() => {
+          try {
+            if (player.isPaused()) player.play();
+          } catch {
+            // Not ready yet; the next retry or the user's click starts it.
+          }
+        }, delay),
+      );
+    },
+    pause: () => {
+      cancelRetries();
+      player.pause();
+    },
     seekTo: (seconds) => {
       if (kind !== "vod") return;
       try {
@@ -261,6 +288,7 @@ export function wrapTwitchPlayer(
       }
     },
     destroy: () => {
+      cancelRetries();
       // Twitch Player has no destroy(); clear DOM externally.
     },
   };

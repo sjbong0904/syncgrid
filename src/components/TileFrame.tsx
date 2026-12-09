@@ -297,6 +297,14 @@ const HANDLE_CLASS: Record<Exclude<FreeHandle, "move">, string> = {
 
 type HandleStart = (event: ReactPointerEvent<HTMLElement>, handle: FreeHandle) => void;
 
+/**
+ * Twitch stops its player whenever another element sits over it, even an
+ * empty, transparent or click-through one, but not one at zero opacity. The
+ * grab strips and resize edges are invisible anyway, so they and their
+ * containers stay at zero opacity; they still take the pointer.
+ */
+const UNSEEN_OVER_PLAYER = "opacity-0";
+
 const SURFACE_STRIP = "pointer-events-auto absolute cursor-grab touch-none";
 const HOLE_TOP = `calc(50% - ${PLAY_BUTTON_HOLE.height / 2}px)`;
 const HOLE_BOTTOM = `calc(50% + ${PLAY_BUTTON_HOLE.height / 2}px)`;
@@ -313,7 +321,7 @@ export function DragSurface({ onStart }: { onStart: HandleStart }) {
   const startMove = (event: ReactPointerEvent<HTMLElement>) => onStart(event, "move");
   const holeRow = { top: HOLE_TOP, width: HOLE_SIDE, height: PLAY_BUTTON_HOLE.height };
   return (
-    <div aria-hidden className="pointer-events-none absolute inset-0 z-[5]">
+    <div aria-hidden className={`pointer-events-none absolute inset-0 z-[5] ${UNSEEN_OVER_PLAYER}`}>
       <div
         className={`${SURFACE_STRIP} inset-x-0`}
         style={{ top: TITLE_BAR_PX, height: `calc(${HOLE_TOP} - ${TITLE_BAR_PX}px)` }}
@@ -342,7 +350,7 @@ type ResizeFrameProps = {
  */
 export function ResizeFrame({ style, onStart }: ResizeFrameProps) {
   return (
-    <div aria-hidden className="pointer-events-none" style={style}>
+    <div aria-hidden className={`pointer-events-none ${UNSEEN_OVER_PLAYER}`} style={style}>
       {RESIZE_HANDLES.map((handle) => (
         <span
           key={handle}

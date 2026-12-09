@@ -381,15 +381,6 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel, i
       <div className="relative min-h-0 flex-1 bg-black">
         <div ref={hostRef} className="yt-host absolute inset-0" />
         {frame}
-        {chatChannel && isChatOpen ? (
-          // Top right, clear of the info chip; it stays while playing so a
-          // message's colour can always be matched to its video.
-          <ChannelChip
-            channel={chatChannel}
-            className={`pointer-events-none absolute right-2 top-2 z-20 size-5 shadow ${isInFeed ? "" : "opacity-35"}`}
-            iconClassName="size-3"
-          />
-        ) : null}
         {slot.status === "loading" ? (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-black/70 text-sm text-zinc-400">
             Loading…
