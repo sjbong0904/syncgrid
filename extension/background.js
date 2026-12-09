@@ -15,8 +15,8 @@ import {
 // Session storage outlives the service worker but not the browser session.
 // Videos waiting for a viewer tab that has not finished loading, by tab id.
 const PENDING_KEY = "pendingByTab";
-// Each viewer tab's tiles as the page last reported them, by tab id.
-const TILES_KEY = "tilesByTab";
+// Each viewer tab's count and tiles as the page last reported them, by tab id.
+const VIEWERS_KEY = "viewersByTab";
 // Tab titles of pages videos were added from, by sourceKey.
 const TAB_TITLES_KEY = "tabTitles";
 // Looked-up titles and channels, by sourceKey. Kept across sessions.
@@ -26,6 +26,9 @@ const MENU_LINK = "add-link";
 const MENU_PAGE = "add-page";
 const BADGE_COLOR = "#e11d48";
 const SITE_SCRIPT = "content-site.js";
+const TOAST_SCRIPT = "content-toast.js";
+// Sites whose tabs run TOAST_SCRIPT (see manifest content_scripts).
+const TOAST_HOSTS = new Set(["www.youtube.com", "www.twitch.tv"]);
 
 let storageQueue = Promise.resolve();
 
@@ -56,16 +59,15 @@ function takeForTab(tabId) {
   });
 }
 
-function saveTiles(tabId, tiles) {
-  // Older viewer pages report only a count.
-  if (!Array.isArray(tiles)) return Promise.resolve();
-  return withStored(TILES_KEY, (byTab) => {
-    byTab[tabId] = tiles;
+function saveViewer(tabId, { count, tiles }) {
+  return withStored(VIEWERS_KEY, (byTab) => {
+    // Older viewer pages report only a count.
+    byTab[tabId] = { count, tiles: Array.isArray(tiles) ? tiles : null };
   });
 }
 
-function forgetTiles(tabId) {
-  return withStored(TILES_KEY, (byTab) => {
+function forgetViewer(tabId) {
+  return withStored(VIEWERS_KEY, (byTab) => {
     delete byTab[tabId];
   });
 }
@@ -118,8 +120,18 @@ async function setBadge(count) {
   await chrome.action.setBadgeText({ text: count > 0 ? String(count) : "" });
 }
 
-async function refreshBadgeAfterClose() {
-  if (!(await findViewerTab())) await setBadge(0);
+/** What the most recently used viewer tab last reported, or null. */
+async function readViewer() {
+  const tab = await findViewerTab();
+  if (!tab) return null;
+  const { [VIEWERS_KEY]: byTab = {} } = await chrome.storage.session.get(VIEWERS_KEY);
+  return byTab[tab.id] ?? { count: 0, tiles: null };
+}
+
+/** The badge follows the most recently used viewer tab. */
+async function refreshBadge() {
+  const viewer = await readViewer();
+  await setBadge(viewer?.count ?? 0);
 }
 
 /**
@@ -142,7 +154,7 @@ async function addVideos(urls, sourceTab) {
   try {
     const result = await chrome.tabs.sendMessage(existing.id, { type: "add", urls });
     if (result?.error) throw new Error(result.error);
-    await setBadge(result.count);
+    // The viewer reports its new count separately, which updates the badge.
     return { status: "added", ...result };
   } catch {
     // Nothing answered: either the viewer is still loading and will collect
@@ -165,11 +177,9 @@ async function goToViewer() {
 }
 
 async function getViewerState() {
-  const tab = await findViewerTab();
-  if (!tab) return { hasViewer: false, count: 0, tiles: null };
-  const text = await chrome.action.getBadgeText({});
-  const { [TILES_KEY]: byTab = {} } = await chrome.storage.session.get(TILES_KEY);
-  return { hasViewer: true, count: Number(text) || 0, tiles: byTab[tab.id] ?? null };
+  const viewer = await readViewer();
+  if (!viewer) return { hasViewer: false, count: 0, tiles: null };
+  return { hasViewer: true, ...viewer };
 }
 
 /**
@@ -216,17 +226,29 @@ async function removeTile(tileId) {
   return chrome.tabs.sendMessage(tab.id, { type: "remove", tileId });
 }
 
-/** Shows the result on the page the video came from, when it can. */
+/**
+ * Shows the result on the page the video came from. A YouTube or Twitch tab
+ * opened before the extension was installed or updated has no toast script
+ * yet, so it gets one first.
+ */
 async function notifyTab(tab, result) {
-  if (!tab?.id) return;
+  if (!tab?.id || !tab.url || !TOAST_HOSTS.has(new URL(tab.url).hostname)) return;
+  const message = { type: "toast", result };
   try {
-    await chrome.tabs.sendMessage(tab.id, { type: "toast", result });
+    await chrome.tabs.sendMessage(tab.id, message);
   } catch {
-    // Only YouTube pages run the toast script; elsewhere the badge is enough.
+    try {
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: [TOAST_SCRIPT] });
+      await chrome.tabs.sendMessage(tab.id, message);
+    } catch (error) {
+      console.warn(`SyncGrid: could not show the result in tab ${tab.id}`, error);
+    }
   }
 }
 
 chrome.runtime.onInstalled.addListener(async () => {
+  // Menus can outlive an update; creating an existing id again fails.
+  await chrome.contextMenus.removeAll();
   chrome.contextMenus.create({
     id: MENU_LINK,
     title: "Add link to SyncGrid",
@@ -258,8 +280,12 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   void takeForTab(tabId);
-  void forgetTiles(tabId);
-  void refreshBadgeAfterClose();
+  void forgetViewer(tabId).then(refreshBadge);
+});
+
+// Switching between viewer tabs changes which one the badge follows.
+chrome.tabs.onActivated.addListener(() => {
+  void refreshBadge();
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -280,12 +306,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       case "remove":
         return removeTile(message.tileId);
       case "viewer-ready":
-        await setBadge(message.count);
-        if (sender.tab) await saveTiles(sender.tab.id, message.tiles);
-        return { urls: sender.tab ? await takeForTab(sender.tab.id) : [] };
+        if (!sender.tab) return { urls: [] };
+        await saveViewer(sender.tab.id, message);
+        await refreshBadge();
+        return { urls: await takeForTab(sender.tab.id) };
       case "count":
-        await setBadge(message.count);
-        if (sender.tab) await saveTiles(sender.tab.id, message.tiles);
+        if (sender.tab) await saveViewer(sender.tab.id, message);
+        await refreshBadge();
         return { ok: true };
       default:
         return null;
