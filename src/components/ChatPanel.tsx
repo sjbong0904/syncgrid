@@ -3,14 +3,15 @@
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { TwitchGlitchIcon } from "@/components/ControlIcons";
+import { EmoteIcon, TwitchGlitchIcon } from "@/components/ControlIcons";
 import { getTwitchParents } from "@/lib/twitch";
-import { startTwitchSignIn } from "@/lib/twitch-auth";
+import { TWITCH_CLIENT_ID, startTwitchSignIn, type TwitchAuth } from "@/lib/twitch-auth";
 import { dropExpiredTwitchAuth, signOutOfTwitch } from "@/lib/twitch-auth-session";
 import {
   MAX_CHAT_LENGTH,
@@ -23,6 +24,13 @@ import {
   type ChatMessage,
   type ChatStatus,
 } from "@/lib/twitch-chat";
+import {
+  emoteLookup,
+  fetchUserEmotes,
+  groupEmotes,
+  type EmoteGroupKey,
+  type UserEmote,
+} from "@/lib/twitch-emotes";
 import { DEFAULT_CHAT_WIDTH, useChatStore } from "@/store/chat";
 
 /** Messages kept in the merged feed; older ones scroll away. */
@@ -36,6 +44,8 @@ const MAX_CHAT_WIDTH = 640;
 const WIDTH_KEY_STEP = 16;
 /** The message box grows with its text up to this height, then scrolls. */
 const MAX_COMPOSER_HEIGHT = 120;
+
+type SendMessage = (channel: string, text: string, emotes?: ReadonlyMap<string, string>) => boolean;
 
 function clampWidth(width: number): number {
   return Math.round(Math.min(MAX_CHAT_WIDTH, Math.max(MIN_CHAT_WIDTH, width)));
@@ -52,7 +62,7 @@ export function ChatPanel({ channels, onClose }: ChatPanelProps) {
   const [tab, setTab] = useState<Tab>("all");
   // A channel's tab goes away when its tile is removed.
   const activeTab = tab === "all" || channels.some((c) => c.login === tab) ? tab : "all";
-  const { feed, status, send } = useMergedChat(channels);
+  const { feed, status, send, roomIds } = useMergedChat(channels);
   const hiddenLogins = useChatStore((state) => state.hiddenLogins);
   const width = useChatStore((state) => clampWidth(state.chatWidth));
 
@@ -103,6 +113,7 @@ export function ChatPanel({ channels, onClose }: ChatPanelProps) {
           feed={feed}
           status={status}
           channels={channels.filter((channel) => !hiddenLogins.includes(channel.login))}
+          roomIds={roomIds}
           onSend={send}
         />
       ) : (
@@ -224,12 +235,16 @@ function useMergedChat(channels: ChatChannel[]) {
   const clientRef = useRef<TwitchChatClient | null>(null);
   const logins = channels.map((channel) => channel.login).join(",");
   const auth = useChatStore((state) => state.twitchAuth);
+  // Channel login to Twitch's numeric id, learned from ROOMSTATE on join.
+  const [roomIds, setRoomIds] = useState<Record<string, string>>({});
 
   useEffect(() => {
     const client = new TwitchChatClient({
       onEvent: (event) => setFeed((current) => applyChatEvent(current, event, FEED_LIMIT)),
       onStatus: setStatus,
       onAuthFailed: dropExpiredTwitchAuth,
+      onRoomId: (channel, roomId) =>
+        setRoomIds((current) => (current[channel] === roomId ? current : { ...current, [channel]: roomId })),
     });
     clientRef.current = client;
     return () => {
@@ -250,20 +265,22 @@ function useMergedChat(channels: ChatChannel[]) {
     clientRef.current?.setCredentials(token && login ? { token, login } : null);
   }, [token, login]);
 
-  const send = (channel: string, text: string) => clientRef.current?.send(channel, text) ?? false;
-  return { feed, status, send };
+  const send: SendMessage = (channel, text, emotes) => clientRef.current?.send(channel, text, emotes) ?? false;
+  return { feed, status, send, roomIds };
 }
 
 function MergedFeed({
   feed,
   status,
   channels,
+  roomIds,
   onSend,
 }: {
   feed: ChatMessage[];
   status: ChatStatus;
   channels: ChatChannel[];
-  onSend: (channel: string, text: string) => boolean;
+  roomIds: Record<string, string>;
+  onSend: SendMessage;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const [isPinned, setIsPinned] = useState(true);
@@ -322,9 +339,10 @@ function MergedFeed({
       ) : null}
       <Composer
         channels={channels}
+        roomIds={roomIds}
         isConnected={status === "connected"}
-        onSend={(channel, text) => {
-          const sent = onSend(channel, text);
+        onSend={(channel, text, emotes) => {
+          const sent = onSend(channel, text, emotes);
           if (sent) setIsPinned(true);
           return sent;
         }}
@@ -339,29 +357,17 @@ function MergedFeed({
  */
 function Composer({
   channels,
+  roomIds,
   isConnected,
   onSend,
 }: {
   channels: ChatChannel[];
+  roomIds: Record<string, string>;
   isConnected: boolean;
-  onSend: (channel: string, text: string) => boolean;
+  onSend: SendMessage;
 }) {
   const auth = useChatStore((state) => state.twitchAuth);
   const notice = useChatStore((state) => state.authNotice);
-  const [target, setTarget] = useState<string | null>(null);
-  const [text, setText] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const boxRef = useRef<HTMLTextAreaElement>(null);
-  // Fall back to the first channel when the chosen one is removed or left out.
-  const current = channels.find((channel) => channel.login === target) ?? channels[0];
-
-  // Grow with the text, a line at a time, up to a few lines.
-  useLayoutEffect(() => {
-    const box = boxRef.current;
-    if (!box) return;
-    box.style.height = "auto";
-    box.style.height = `${Math.min(box.scrollHeight, MAX_COMPOSER_HEIGHT)}px`;
-  }, [text, auth]);
 
   if (!auth) {
     return (
@@ -378,7 +384,50 @@ function Composer({
     );
   }
 
-  if (!current) return null;
+  if (channels.length === 0) return null;
+  return (
+    <SignedInComposer
+      auth={auth}
+      channels={channels}
+      roomIds={roomIds}
+      isConnected={isConnected}
+      onSend={onSend}
+    />
+  );
+}
+
+function SignedInComposer({
+  auth,
+  channels,
+  roomIds,
+  isConnected,
+  onSend,
+}: {
+  auth: TwitchAuth;
+  channels: ChatChannel[];
+  roomIds: Record<string, string>;
+  isConnected: boolean;
+  onSend: SendMessage;
+}) {
+  const [target, setTarget] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [isPickerOpen, setIsPickerOpen] = useState(false);
+  const boxRef = useRef<HTMLTextAreaElement>(null);
+  // Fall back to the first channel when the chosen one is removed or left out.
+  const current = channels.find((channel) => channel.login === target) ?? channels[0];
+  const roomId = roomIds[current.login];
+
+  // Grow with the text, a line at a time, up to a few lines.
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    if (!box) return;
+    box.style.height = "auto";
+    box.style.height = `${Math.min(box.scrollHeight, MAX_COMPOSER_HEIGHT)}px`;
+  }, [text]);
+
+  const emotes = useUserEmotes(auth, roomId);
+  const lookup = useMemo(() => emoteLookup(emotes.list), [emotes.list]);
 
   function cycle(step: number) {
     const index = channels.findIndex((channel) => channel.login === current.login);
@@ -387,7 +436,7 @@ function Composer({
 
   function submit() {
     if (!text.trim()) return;
-    if (onSend(current.login, text)) {
+    if (onSend(current.login, text, lookup)) {
       setText("");
       setError(null);
     } else {
@@ -395,8 +444,35 @@ function Composer({
     }
   }
 
+  // Puts the emote's name at the caret with a space either side; Twitch turns
+  // the name into the emote. The picker stays open for picking several.
+  function insertEmote(name: string) {
+    const box = boxRef.current;
+    const start = box?.selectionStart ?? text.length;
+    const end = box?.selectionEnd ?? text.length;
+    const before = text.slice(0, start);
+    const insert = `${before && !/\s$/.test(before) ? " " : ""}${name} `;
+    const next = (before + insert + text.slice(end)).slice(0, MAX_CHAT_LENGTH);
+    setText(next);
+    const caret = Math.min(before.length + insert.length, next.length);
+    requestAnimationFrame(() => {
+      box?.focus();
+      box?.setSelectionRange(caret, caret);
+    });
+  }
+
   return (
-    <div className="border-t border-zinc-800 px-2 py-2">
+    <div className="relative border-t border-zinc-800 px-2 py-2">
+      {isPickerOpen ? (
+        <EmotePicker
+          auth={auth}
+          channel={current}
+          channelId={roomId}
+          emotes={emotes}
+          onPick={insertEmote}
+          onClose={() => setIsPickerOpen(false)}
+        />
+      ) : null}
       <div className="flex items-end gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-1.5 focus-within:border-zinc-600">
         <button
           type="button"
@@ -422,6 +498,9 @@ function Composer({
             } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
               event.preventDefault();
               submit();
+            } else if (event.key === "Escape" && isPickerOpen) {
+              event.preventDefault();
+              setIsPickerOpen(false);
             }
           }}
           placeholder={isConnected ? `Message ${current.login}` : "Connecting…"}
@@ -429,6 +508,19 @@ function Composer({
           // Twitch takes one line per message; long ones wrap here instead.
           className="min-w-0 flex-1 resize-none bg-transparent py-1.5 text-[13px] leading-5 text-zinc-100 outline-none placeholder:text-zinc-500 disabled:opacity-60"
         />
+        <button
+          type="button"
+          data-emote-toggle
+          onClick={() => setIsPickerOpen(!isPickerOpen)}
+          aria-expanded={isPickerOpen}
+          aria-label="Emotes"
+          title="Emotes"
+          className={`inline-flex size-7 shrink-0 items-center justify-center rounded ${
+            isPickerOpen ? "text-zinc-100" : "text-zinc-400 hover:text-zinc-100"
+          }`}
+        >
+          <EmoteIcon className="size-[18px]" />
+        </button>
       </div>
       <div className="mt-1 flex items-center justify-between gap-2 px-0.5 text-[11px] text-zinc-500">
         <span className="truncate">
@@ -443,6 +535,177 @@ function Composer({
           Sign out
         </button>
       </div>
+    </div>
+  );
+}
+
+/** Lists for every token and channel, shared by panels opened again later. */
+const emoteRequests = new Map<string, Promise<UserEmote[]>>();
+
+function loadEmotes(auth: TwitchAuth, broadcasterId: string | undefined): Promise<UserEmote[]> {
+  const key = `${auth.token}:${broadcasterId ?? ""}`;
+  let request = emoteRequests.get(key);
+  if (!request) {
+    request = fetchUserEmotes({
+      token: auth.token,
+      clientId: TWITCH_CLIENT_ID,
+      userId: auth.userId,
+      broadcasterId,
+    });
+    // A failed list is asked for again next time instead of staying broken.
+    request.catch(() => emoteRequests.delete(key));
+    emoteRequests.set(key, request);
+  }
+  return request;
+}
+
+type EmoteList = { list: UserEmote[]; isLoading: boolean; hasFailed: boolean };
+const NO_EMOTES: UserEmote[] = [];
+
+/**
+ * The emotes the signed-in user can send in a channel: theirs everywhere plus
+ * the channel's follower emotes. Loaded as soon as there is a sign-in, so
+ * sent messages can show emotes even before the picker is opened.
+ */
+function useUserEmotes(auth: TwitchAuth, broadcasterId: string | undefined): EmoteList {
+  const key = `${auth.token}:${broadcasterId ?? ""}`;
+  const [loaded, setLoaded] = useState<{ key: string; list: UserEmote[]; hasFailed: boolean } | null>(null);
+  const canRead = auth.canReadEmotes === true;
+
+  useEffect(() => {
+    if (!canRead) return;
+    let isCurrent = true;
+    loadEmotes(auth, broadcasterId)
+      .then((list) => {
+        if (isCurrent) setLoaded({ key, list, hasFailed: false });
+      })
+      .catch((error: unknown) => {
+        console.error("Couldn't load Twitch emotes", error);
+        if (isCurrent) setLoaded({ key, list: NO_EMOTES, hasFailed: true });
+      });
+    return () => {
+      isCurrent = false;
+    };
+    // `auth` changes identity on every hourly check; the key covers what matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, canRead]);
+
+  if (!canRead) return { list: NO_EMOTES, isLoading: false, hasFailed: false };
+  // While another channel's list loads, keep showing the last one.
+  return {
+    list: loaded?.list ?? NO_EMOTES,
+    isLoading: loaded?.key !== key,
+    hasFailed: loaded?.key === key && loaded.hasFailed,
+  };
+}
+
+/**
+ * Twitch emotes above the message box, inside the panel: anything drawn over
+ * a Twitch player would stop it, so the picker never leaves the chat column.
+ */
+function EmotePicker({
+  auth,
+  channel,
+  channelId,
+  emotes,
+  onPick,
+  onClose,
+}: {
+  auth: TwitchAuth;
+  channel: ChatChannel;
+  channelId: string | undefined;
+  emotes: EmoteList;
+  onPick: (name: string) => void;
+  onClose: () => void;
+}) {
+  const [query, setQuery] = useState("");
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const groups = useMemo(() => groupEmotes(emotes.list, channelId, query), [emotes.list, channelId, query]);
+  const groupTitle: Record<EmoteGroupKey, string> = {
+    channel: channel.login,
+    other: "Other channels",
+    global: "Twitch",
+  };
+
+  // Close on a press anywhere else, except the button that toggles it.
+  useEffect(() => {
+    function onPointerDown(event: PointerEvent) {
+      const target = event.target as Element | null;
+      if (pickerRef.current?.contains(target) || target?.closest("[data-emote-toggle]")) return;
+      onClose();
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [onClose]);
+
+  return (
+    <div
+      ref={pickerRef}
+      role="dialog"
+      aria-label="Twitch emotes"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") onClose();
+      }}
+      className="absolute inset-x-2 bottom-full z-20 mb-1 flex max-h-80 flex-col overflow-hidden rounded-md border border-zinc-800 bg-zinc-900 shadow-lg"
+    >
+      {auth.canReadEmotes ? (
+        <>
+          <input
+            autoFocus
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search emotes"
+            aria-label="Search emotes"
+            className="m-2 mb-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-xs text-zinc-100 outline-none placeholder:text-zinc-500 focus:border-zinc-600"
+          />
+          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+            {groups.map((group) => (
+              <section key={group.key} className="mt-1">
+                <h3 className="sticky top-0 bg-zinc-900 py-1 text-[11px] font-medium text-zinc-400">
+                  {groupTitle[group.key]}
+                </h3>
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(2rem,1fr))] gap-0.5">
+                  {group.emotes.map((emote) => (
+                    <button
+                      key={emote.id}
+                      type="button"
+                      onClick={() => onPick(emote.name)}
+                      title={emote.name}
+                      aria-label={emote.name}
+                      className="flex aspect-square items-center justify-center rounded hover:bg-zinc-800"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element -- remote emote, no optimisation needed */}
+                      <img src={emoteImageUrl(emote.id, "2.0")} alt="" loading="lazy" className="size-7 object-contain" />
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ))}
+            {groups.length === 0 ? (
+              <p className="py-3 text-center text-xs text-zinc-500">
+                {emotes.isLoading
+                  ? "Loading emotes…"
+                  : emotes.hasFailed
+                    ? "Couldn't load your emotes from Twitch."
+                    : query
+                      ? "No emotes match."
+                      : "No emotes to show."}
+              </p>
+            ) : null}
+          </div>
+        </>
+      ) : (
+        <div className="p-3 text-xs text-zinc-300">
+          <p>Sign in with Twitch again to let SyncGrid list the emotes you can use.</p>
+          <button
+            type="button"
+            onClick={startTwitchSignIn}
+            className="mt-2 w-full rounded-md bg-zinc-800 px-3 py-1.5 text-xs text-zinc-100 hover:bg-zinc-700"
+          >
+            Sign in again
+          </button>
+        </div>
+      )}
     </div>
   );
 }

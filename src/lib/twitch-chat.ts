@@ -181,8 +181,29 @@ export function readableNameColor(color: string): string {
   return `#${rgb.map((value) => value.toString(16).padStart(2, "0")).join("")}`;
 }
 
-export function emoteImageUrl(id: string): string {
-  return `https://static-cdn.jtvnw.net/emoticons/v2/${encodeURIComponent(id)}/default/dark/1.0`;
+/** `scale` is Twitch's size step: "1.0" (28px), "2.0" or "3.0". */
+export function emoteImageUrl(id: string, scale = "1.0"): string {
+  return `https://static-cdn.jtvnw.net/emoticons/v2/${encodeURIComponent(id)}/default/dark/${scale}`;
+}
+
+/**
+ * Splits the user's own message into text and emotes by name, since Twitch
+ * sends no emote positions for it. `emotes` maps emote names to their ids.
+ */
+export function partsWithEmotes(text: string, emotes: ReadonlyMap<string, string>): MessagePart[] {
+  const parts: MessagePart[] = [];
+  for (const token of text.split(/(\s+)/)) {
+    if (!token) continue;
+    const id = emotes.get(token);
+    if (id) {
+      parts.push({ type: "emote", id, name: token });
+      continue;
+    }
+    const last = parts[parts.length - 1];
+    if (last?.type === "text") last.text += token;
+    else parts.push({ type: "text", text: token });
+  }
+  return parts;
 }
 
 export type ChatMessage = {
@@ -329,15 +350,22 @@ export type ChatIdentity = { login: string; displayName: string; color: string }
  * What the user just sent, as a feed message. Twitch doesn't echo a sender's
  * own messages back over IRC, so the feed adds it itself.
  */
-export function ownMessage(channel: string, text: string, identity: ChatIdentity, sentAt: number): ChatMessage {
+export function ownMessage(
+  channel: string,
+  text: string,
+  identity: ChatIdentity,
+  sentAt: number,
+  emotes?: ReadonlyMap<string, string>,
+): ChatMessage {
   const { clean, action } = readOutgoing(text);
+  const body = action ? action[1] : clean;
   return {
     id: `own:${channel}:${sentAt}`,
     channel: channel.toLowerCase(),
     login: identity.login,
     displayName: identity.displayName || identity.login,
     color: identity.color,
-    parts: [{ type: "text", text: action ? action[1] : clean }],
+    parts: emotes?.size ? partsWithEmotes(body, emotes) : [{ type: "text", text: body }],
     isAction: action !== null,
     isNotice: false,
   };
@@ -359,6 +387,8 @@ type ChatClientOptions = {
   onStatus: (status: ChatStatus) => void;
   /** Twitch refused the token: it was revoked or expired. */
   onAuthFailed?: () => void;
+  /** A joined channel's numeric id, which Twitch's API asks for. */
+  onRoomId?: (channel: string, roomId: string) => void;
 };
 
 /**
@@ -418,12 +448,18 @@ export class TwitchChatClient {
     );
   }
 
-  /** Sends a chat message and adds it to the feed. False when it could not be sent. */
-  send(channel: string, text: string): boolean {
+  /**
+   * Sends a chat message and adds it to the feed, with `emotes` (name to id)
+   * drawn as images. False when it could not be sent.
+   */
+  send(channel: string, text: string, emotes?: ReadonlyMap<string, string>): boolean {
     const line = outgoingLine(channel, text);
     if (!line || !this.identity || !this.canSend(channel)) return false;
     this.socket?.send(line);
-    this.options.onEvent({ type: "message", message: ownMessage(channel, text, this.identity, Date.now()) });
+    this.options.onEvent({
+      type: "message",
+      message: ownMessage(channel, text, this.identity, Date.now(), emotes),
+    });
     return true;
   }
 
@@ -477,6 +513,13 @@ export class TwitchChatClient {
       case "RECONNECT":
         socket.close();
         return;
+      case "ROOMSTATE": {
+        // Sent on join with the full room state, later with changes only.
+        const roomId = message.tags["room-id"];
+        const channel = (message.params[0] ?? "").replace(/^#/, "").toLowerCase();
+        if (roomId && channel) this.options.onRoomId?.(channel, roomId);
+        return;
+      }
       case "GLOBALUSERSTATE":
       case "USERSTATE":
         // How the signed-in user looks in chat, for the messages they send.

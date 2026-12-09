@@ -12,6 +12,8 @@
 /** Public by design: it identifies the app on Twitch's sign-in page. */
 export const TWITCH_CLIENT_ID = "z94e3zdv3nhjw5c26j8zkqnhs3a1i3";
 export const TWITCH_CHAT_SCOPES = ["chat:read", "chat:edit"] as const;
+/** Optional: lists the user's emotes for the picker. Older sign-ins lack it. */
+export const TWITCH_EMOTE_SCOPE = "user:read:emotes";
 /** Registered on the Twitch app; Twitch only redirects to exact matches. */
 export const TWITCH_REDIRECT_PATH = "/watch";
 
@@ -25,6 +27,8 @@ export type TwitchAuth = {
   userId: string;
   /** Epoch ms; 0 when Twitch gave no expiry. */
   expiresAt: number;
+  /** Granted the emote scope. Missing on sign-ins saved before it was asked for. */
+  canReadEmotes?: boolean;
 };
 
 export function buildAuthorizeUrl(redirectUri: string, state: string): string {
@@ -32,7 +36,7 @@ export function buildAuthorizeUrl(redirectUri: string, state: string): string {
     response_type: "token",
     client_id: TWITCH_CLIENT_ID,
     redirect_uri: redirectUri,
-    scope: TWITCH_CHAT_SCOPES.join(" "),
+    scope: [...TWITCH_CHAT_SCOPES, TWITCH_EMOTE_SCOPE].join(" "),
     state,
   });
   return `https://id.twitch.tv/oauth2/authorize?${params.toString()}`;
@@ -107,6 +111,7 @@ export async function validateToken(token: string): Promise<TwitchAuth | null> {
     login: body.login,
     userId: body.user_id,
     expiresAt: body.expires_in ? Date.now() + body.expires_in * 1000 : 0,
+    canReadEmotes: scopes.has(TWITCH_EMOTE_SCOPE),
   };
 }
 

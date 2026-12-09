@@ -8,7 +8,7 @@ test("the sign-in link asks for the chat scopes with the implicit grant", () => 
   assert.equal(url.searchParams.get("response_type"), "token");
   assert.equal(url.searchParams.get("client_id"), TWITCH_CLIENT_ID);
   assert.equal(url.searchParams.get("redirect_uri"), "https://syncgrid.sinizlab.com/watch");
-  assert.equal(url.searchParams.get("scope"), "chat:read chat:edit");
+  assert.equal(url.searchParams.get("scope"), "chat:read chat:edit user:read:emotes");
   assert.equal(url.searchParams.get("state"), "s1");
 });
 

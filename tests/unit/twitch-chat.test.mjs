@@ -9,6 +9,7 @@ import {
   outgoingLine,
   ownMessage,
   MAX_CHAT_LENGTH,
+  partsWithEmotes,
   splitEmotes,
   toChatEvent,
   twitchChatEmbedUrl,
@@ -158,4 +159,18 @@ test("Twitch's refusals for a channel show up in that channel's feed", () => {
   assert.equal(event.message.channel, "alpha");
   assert.equal(event.message.isNotice, true);
   assert.equal(toChatEvent(parseIrcLine(":tmi.twitch.tv NOTICE * :Login authentication failed")), null);
+});
+
+test("own messages show emotes by name, keeping the spaces around them", () => {
+  const emotes = new Map([["Kappa", "25"], ["LUL", "425618"]]);
+  assert.deepEqual(partsWithEmotes("hi Kappa  LUL kappa", emotes), [
+    { type: "text", text: "hi " },
+    { type: "emote", id: "25", name: "Kappa" },
+    { type: "text", text: "  " },
+    { type: "emote", id: "425618", name: "LUL" },
+    { type: "text", text: " kappa" },
+  ]);
+  const message = ownMessage("alpha", "/me Kappa", { login: "me", displayName: "", color: "" }, 1, emotes);
+  assert.deepEqual(message.parts, [{ type: "emote", id: "25", name: "Kappa" }]);
+  assert.equal(message.displayName, "me");
 });

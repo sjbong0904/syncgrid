@@ -95,9 +95,11 @@ export default function PrivacyPage() {
           <p>
             Signing in with Twitch is optional and only needed to send chat
             messages. Twitch then gives your browser an access token that lets
-            {" "}{SITE_NAME} read and send chat as you (the <code>chat:read</code>
-            {" "}and <code>chat:edit</code> permissions) and shows your Twitch
-            username in the panel. The token is kept in your browser&apos;s local storage,
+            {" "}{SITE_NAME} read and send chat as you and list the emotes you
+            can use (the <code>chat:read</code>, <code>chat:edit</code> and{" "}
+            <code>user:read:emotes</code> permissions), and shows your Twitch
+            username in the panel. The emote list is fetched from Twitch by your
+            browser for the emote picker and is not stored. The token is kept in your browser&apos;s local storage,
             checked with Twitch when you open the viewer and every hour, and is
             never sent to our servers. Messages you send go straight from your
             browser to Twitch. <em>Sign out</em> in the chat panel removes the
