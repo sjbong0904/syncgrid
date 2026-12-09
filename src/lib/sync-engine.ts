@@ -247,6 +247,8 @@ export function startDriftLoop(): void {
         return;
       }
       if (action === "leave") continue;
+      // Leave a refused Twitch VOD at its own play button.
+      if (action === "start" && slot.twitchPlayRefusal) continue;
       const actual = state.currentTime;
       const expected = clamped + slot.offset;
       try {

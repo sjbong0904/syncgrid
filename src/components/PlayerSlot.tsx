@@ -248,7 +248,15 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel, i
             startSeconds: offset,
           });
 
-          const adapted = wrapTwitchPlayer(twPlayer, slot.kind);
+          const adapted = wrapTwitchPlayer(twPlayer, slot.kind, {
+            onPlayRefused: () => {
+              if (cancelled) return;
+              // A blocked startup may never emit the PAUSE that ends priming.
+              primingRef.current = false;
+              useSessionStore.getState().setTwitchPlayRefused(slot.id, true);
+            },
+          });
+          destroyNative = adapted.destroy;
           registerPlayer(slot.id, adapted);
           holdPlayersPaused(2200);
 
@@ -277,6 +285,7 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel, i
 
           const onPlaying = () => {
             if (cancelled) return;
+            useSessionStore.getState().setTwitchPlayRefused(slot.id, false);
             if (primingRef.current || shouldForcePause()) {
               try {
                 twPlayer?.pause();
@@ -342,10 +351,6 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel, i
             });
           }
         });
-
-      destroyNative = () => {
-        // Twitch embed has no destroy API.
-      };
     }
 
     return () => {

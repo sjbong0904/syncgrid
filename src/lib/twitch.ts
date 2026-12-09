@@ -228,6 +228,7 @@ const PLAY_CHECK_MS = 250;
 export function wrapTwitchPlayer(
   player: TwitchPlayer,
   kind: "vod" | "live",
+  { onPlayRefused }: { onPlayRefused?: () => void } = {},
 ): import("@/lib/media").MediaPlayer {
   let watchTimer: number | undefined;
   const cancelRetries = () => {
@@ -238,19 +239,21 @@ export function wrapTwitchPlayer(
     provider: "twitch",
     canSeek: kind === "vod",
     play: () => {
-      cancelRetries();
       player.play();
+      // Drift retries must leave the original deadline in place.
+      if (watchTimer !== undefined) return;
       const watchUntil = Date.now() + PLAY_WATCH_MS;
       watchTimer = window.setInterval(() => {
-        if (Date.now() >= watchUntil) {
-          cancelRetries();
+        const hasWatchEnded = Date.now() >= watchUntil;
+        if (hasWatchEnded) cancelRetries();
+        try {
+          if (!player.isPaused()) return;
+          if (!hasWatchEnded) player.play();
+        } catch {
+          // An unreadable player state cannot confirm a refusal.
           return;
         }
-        try {
-          if (player.isPaused()) player.play();
-        } catch {
-          // Not ready yet; the next check or the user's click starts it.
-        }
+        if (hasWatchEnded) onPlayRefused?.();
       }, PLAY_CHECK_MS);
     },
     pause: () => {
