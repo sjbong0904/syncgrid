@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { registerHooks } from "node:module";
 import assert from "node:assert/strict";
 import {
   FREE_MIN_SIZE,
@@ -14,6 +15,17 @@ import {
   templateRects,
 } from "../../src/lib/layouts.ts";
 import { buildShareSearch, decodeShareParams } from "../../src/lib/share-url.ts";
+
+const hooks = registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier.startsWith("@/")) {
+      return nextResolve(new URL(`../../src/${specifier.slice(2)}.ts`, import.meta.url).href, context);
+    }
+    return nextResolve(specifier, context);
+  },
+});
+const { useSessionStore } = await import("../../src/store/session.ts");
+hooks.deregister();
 
 const STAGE_16_9 = { width: 1600, height: 900, chrome: 0, gap: 0 };
 
@@ -73,6 +85,15 @@ test("templateRects reserves space for both bars in full-stage coordinates", () 
   assert.deepEqual(frozen, rects);
 });
 
+test("saved templates are restored, including old ids", () => {
+  const { merge } = useSessionStore.persist.getOptions();
+  const slots = [{ id: "a", mediaId: "x" }, { id: "b", mediaId: "y" }];
+  const preset = (layout) => merge({ slots, layout }, useSessionStore.getState()).layout.preset;
+  assert.equal(preset({ preset: "cols-3", order: ["b", "a"] }), "cols-3");
+  assert.equal(preset({ preset: "focus-left" }), "focus-left");
+  assert.equal(preset("stack-2"), "cols-2");
+});
+
 test("reconcileLayout keeps overlapping free rects and places new tiles", () => {
   const layout = {
     preset: "free",
@@ -104,7 +125,7 @@ test("reconcileLayout puts a new tile beside an existing tile", () => {
     order: ["a"],
   };
   const { rects } = reconcileLayout(layout, ["b", "a"]);
-  assert.deepEqual(rects.b, { x: 5000, y: 0, w: 4000, h: 4000 });
+  assert.deepEqual(rects.b, { x: 5000, y: 0, w: 5000, h: 5000 });
   assert.deepEqual(rects.a, layout.rects.a);
 });
 
@@ -117,9 +138,47 @@ test("reconcileLayout accounts for the stage aspect, info bar, and both insets",
   assert.deepEqual(rects.a, { x: 0, y: 1001, w: 3000, h: 6250 });
 });
 
-test("findFreeSpot shrinks the tile when the default width does not fit", () => {
+test("findFreeSpot shrinks the tile when the target width does not fit", () => {
   const rect = findFreeSpot([{ x: 0, y: 0, w: 6500, h: FREE_SCALE }]);
   assert.deepEqual(rect, { x: 6500, y: 0, w: 3500, h: 3500 });
+});
+
+test("findFreeSpot matches the size of the tiles already there", () => {
+  assert.deepEqual(findFreeSpot([{ x: 0, y: 0, w: 5000, h: 5000 }]), { x: 5000, y: 0, w: 5000, h: 5000 });
+});
+
+test("findFreeSpot uses the median width, not the largest tile", () => {
+  const others = [
+    { x: 0, y: 0, w: 2000, h: 2000 },
+    { x: 2000, y: 0, w: 2000, h: 2000 },
+    { x: 0, y: 4000, w: 6000, h: 6000 },
+  ];
+  assert.equal(findFreeSpot(others).w, 2000);
+});
+
+test("findFreeSpot uses the smaller middle width for an even number of tiles", () => {
+  const others = [
+    { x: 0, y: 0, w: 2000, h: 2000 },
+    { x: 0, y: 2000, w: 5000, h: 5000 },
+  ];
+  assert.equal(findFreeSpot(others).w, 2000);
+});
+
+test("needsRearrange accepts a gap that fits a tile as small as the others", () => {
+  const rects = {};
+  for (let index = 0; index < 15; index += 1) {
+    rects[`t${index}`] = { x: (index % 4) * 2500, y: Math.floor(index / 4) * 2500, w: 2500, h: 2500 };
+  }
+  assert.equal(needsRearrange({ preset: "free", rects, order: Object.keys(rects) }, 1), false);
+});
+
+test("needsRearrange accepts a 30% gap between width steps", () => {
+  const rects = {
+    a: { x: 0, y: 0, w: 6800, h: FREE_SCALE },
+    b: { x: 6800, y: 0, w: 200, h: FREE_SCALE },
+    c: { x: 0, y: 0, w: 6800, h: FREE_SCALE },
+  };
+  assert.equal(needsRearrange({ preset: "free", rects, order: Object.keys(rects) }, 1), false);
 });
 
 test("needsRearrange only checks additions to a free layout", () => {
@@ -171,13 +230,13 @@ test("reconcileLayout places multiple new tiles without overlap", () => {
   });
 });
 
-test("templates keep no rects and list every id once", () => {
+test("auto layouts keep no rects and list every id once", () => {
   const next = reconcileLayout({ preset: "auto", rects: {}, order: ["b", "x", "b"] }, ["a", "b"]);
   assert.deepEqual(next, { preset: "auto", rects: {}, order: ["b", "a"] });
 });
 
-test("layoutOrder follows the template order or the free positions", () => {
-  assert.deepEqual(layoutOrder({ preset: "cols-2", rects: {}, order: ["b", "a"] }, ["a", "b"]), [
+test("layoutOrder follows the auto grid order or the free positions", () => {
+  assert.deepEqual(layoutOrder({ preset: "auto", rects: {}, order: ["b", "a"] }, ["a", "b"]), [
     "b",
     "a",
   ]);
@@ -203,8 +262,8 @@ test("bringToFront moves a free tile to the end of the order", () => {
   const layout = { preset: "free", rects: {}, order: ["a", "b", "c"] };
   assert.deepEqual(bringToFront(layout, "a").order, ["b", "c", "a"]);
   assert.equal(bringToFront(layout, "c"), layout);
-  const template = { preset: "auto", rects: {}, order: ["a", "b"] };
-  assert.equal(bringToFront(template, "a"), template);
+  const auto = { preset: "auto", rects: {}, order: ["a", "b"] };
+  assert.equal(bringToFront(auto, "a"), auto);
 });
 
 test("applyFreeDrag moves within the stage", () => {
@@ -220,6 +279,51 @@ test("applyFreeDrag snaps a moved edge to another tile", () => {
   });
   // The right edge (5950) snaps to the other tile's left edge (6000).
   assert.equal(rect.x, 2000);
+});
+
+const BARS = { top: 600, bottom: 9400, release: 400 };
+const movedY = (dy, extra) => drag({ dy, snap: { x: 100, y: 100 }, bars: BARS, ...extra }).y;
+
+test("a tile sticks under the top bar until pulled further", () => {
+  assert.equal(movedY(-450), 600);
+  assert.equal(movedY(-700), 600);
+  assert.equal(movedY(-850), 150);
+  assert.equal(movedY(-950), 0);
+  assert.equal(movedY(-250), 750);
+});
+
+test("a tile sticks above the bottom bar until pulled further", () => {
+  assert.equal(movedY(4700), 5400);
+  assert.equal(movedY(4850), 5850);
+  assert.equal(movedY(5000), 6000);
+});
+
+test("bar lines apply to resizing, and not without snapping or bars", () => {
+  const snap = { x: 100, y: 100 };
+  assert.equal(drag({ handle: "n", dy: -700, snap, bars: BARS }).y, 600);
+  assert.equal(drag({ handle: "s", dy: 4700, snap, bars: BARS }).h, 8400);
+  assert.equal(movedY(-700, { snap: null }), 300);
+  assert.equal(movedY(-700, { bars: { top: 0, bottom: 10000, release: 400 } }), 300);
+});
+
+test("a bar releases after the pointer moves past it even if the tile hits the stage edge", () => {
+  const bars = { top: 200, bottom: 9800, release: 400 };
+  assert.equal(movedY(-1100, { bars }), 200);
+  assert.equal(movedY(-1250, { bars }), 0);
+  assert.equal(movedY(5100, { bars }), 5800);
+  assert.equal(movedY(5250, { bars }), 6000);
+});
+
+test("the top bar wins over other snap lines when moving", () => {
+  assert.equal(movedY(-450, {
+    origin: { x: 1000, y: 1000, w: 4000, h: 8900 },
+    others: [{ x: 0, y: 550, w: 1000, h: 1000 }],
+  }), 600);
+});
+
+test("a corner resize can keep both its locked aspect ratio and its bar snap", () => {
+  const rect = drag({ handle: "se", dx: 2000, dy: 4350, snap: { x: 100, y: 100 }, bars: BARS, lockAspect: true });
+  assert.deepEqual(rect, { x: 1000, y: 1000, w: 8400, h: 8400 });
 });
 
 test("applyFreeDrag resizes from any edge and keeps a minimum size", () => {

@@ -7,6 +7,7 @@ import {
   useSyncExternalStore,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { AddVideoForm } from "@/components/AddVideoForm";
 import { PlayerSlot, TILE_CHROME_HEIGHT, type TileChrome } from "@/components/PlayerSlot";
 import {
   DragSurface,
@@ -20,8 +21,8 @@ import { useSessionStore } from "@/store/session";
 
 type PlayerGridProps = {
   isFullscreen: boolean;
-  reservedTop: number;
-  reservedBottom: number;
+  barTop: number;
+  barBottom: number;
   /** Twitch live channels, each with the colour its tiles and chat share. */
   chatChannels: ChatChannel[];
 };
@@ -61,9 +62,10 @@ export function useCanHover() {
   );
 }
 
-export function PlayerGrid({ isFullscreen, reservedTop, reservedBottom, chatChannels }: PlayerGridProps) {
+export function PlayerGrid({ isFullscreen, barTop, barBottom, chatChannels }: PlayerGridProps) {
   const slots = useSessionStore((state) => state.slots);
   const layout = useSessionStore((state) => state.layout);
+  const isEditing = useSessionStore((state) => state.isEditing);
   const showTileInfo = useSessionStore((state) => state.showTileInfo);
 
   // The stage only exists once there are videos, so measure it through a
@@ -87,8 +89,9 @@ export function PlayerGrid({ isFullscreen, reservedTop, reservedBottom, chatChan
   // when letterboxed black meets black.
   const gap = flush ? 1 : 6;
   const padding = flush ? 0 : 8;
-  const insetTop = Math.max(0, reservedTop - padding);
-  const insetBottom = Math.max(0, reservedBottom - padding);
+  const insetTop = Math.max(0, barTop - padding);
+  const bottomOverlap = Math.max(0, barBottom - padding);
+  const insetBottom = isFullscreen ? 0 : bottomOverlap;
   const isFree = layout.preset === "free";
 
   useEffect(() => {
@@ -126,8 +129,11 @@ export function PlayerGrid({ isFullscreen, reservedTop, reservedBottom, chatChan
     width: stage.width,
     height: stage.height,
     chromePx,
+    barTop: insetTop,
+    barBottom: bottomOverlap,
     rects,
     isFree,
+    isEditing,
   });
   useRaiseOnPlayerFocus();
   const { drag } = tileDrag;
@@ -135,12 +141,12 @@ export function PlayerGrid({ isFullscreen, reservedTop, reservedBottom, chatChan
   if (slots.length === 0) {
     return (
       <div className="flex flex-1 items-center justify-center p-8">
-        <div className="max-w-lg rounded-xl border border-zinc-800 bg-zinc-900/80 p-6 text-sm leading-6 text-zinc-300">
+        <div className="w-full max-w-lg rounded-xl border border-zinc-800 bg-zinc-900/80 p-6 text-sm leading-6 text-zinc-300">
           <h2 className="mb-2 text-base font-semibold text-zinc-50">
             Watch multiple videos in sync
           </h2>
           <ol className="list-decimal space-y-1 pl-5 text-zinc-400">
-            <li>Paste YouTube or Twitch links above and press Enter.</li>
+            <li>Paste YouTube or Twitch links below and press Enter.</li>
             <li>
               Line up each video by seeking it to the same moment. The offset is saved.
             </li>
@@ -148,6 +154,9 @@ export function PlayerGrid({ isFullscreen, reservedTop, reservedBottom, chatChan
               Press the play button or Space to play them all together.
             </li>
           </ol>
+          <div className="mt-4 flex">
+            <AddVideoForm />
+          </div>
         </div>
       </div>
     );
@@ -174,13 +183,14 @@ export function PlayerGrid({ isFullscreen, reservedTop, reservedBottom, chatChan
               <PlayerSlot
                 slot={slot}
                 chrome={tileChrome}
+                isEditing={isEditing}
                 // Free windows keep a border so overlapping videos stay apart.
                 compact={flush && !isFree}
                 style={placement}
                 chatChannel={chatChannels.find((channel) => channel.slotIds.includes(slot.id))}
-                frame={<DragSurface onStart={onStart} />}
+                frame={isEditing ? <DragSurface onStart={onStart} /> : undefined}
               />
-              <ResizeFrame style={placement} onStart={onStart} />
+              {isEditing ? <ResizeFrame style={placement} onStart={onStart} /> : null}
             </Fragment>
           );
         })}

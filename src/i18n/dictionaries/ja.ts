@@ -28,7 +28,7 @@ export const ja: Dictionary = {
       },
       {
         title: "自由な配置",
-        body: "テンプレートから始めて、各動画をウィンドウのように移動・リサイズできます。テンプレートでは動画が隙間なく並び、モニターを何台も並べたように見えます。",
+        body: "テンプレートから始めて、LayoutでFreeを選ぶと移動やサイズ変更、ダブルクリックで最大化ができます。テンプレートを選ぶと、また整列します。",
       },
       {
         title: "YouTubeとTwitchを一緒に",
@@ -139,7 +139,7 @@ export const ja: Dictionary = {
   },
   hero: {
     tiles: ["試合", "同時視聴", "別アングル", "スタッツ中継"],
-    auto: "自動",
+    layout: "Layout",
   },
   nav: {
     guides: "ガイド",

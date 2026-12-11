@@ -58,7 +58,7 @@ export const GUIDES: Guide[] = [
         items: [
           "Copy the link of each video from the address bar or the Share button on YouTube.",
           "Open SyncGrid and paste all the links into the box, one per line. Press Enter.",
-          "Every video loads into its own tile. Choose a layout from the Layout menu: 2 columns, a single row, or one large video with the others beside it.",
+          "Every video loads into its own tile in an even grid. To change the arrangement, open Layout in the bottom bar and pick a template, or choose Free to move videos yourself.",
           "Press Play all (or the Space key). All videos start together.",
         ],
       },
@@ -169,19 +169,18 @@ export const GUIDES: Guide[] = [
         type: "p",
         text: "Side-by-side viewing makes differences easy to spot: how two musicians phrase the same passage, how a reaction lines up with the original, or how two cameras caught the same moment. Choose a layout that fits what you're comparing.",
       },
-      { type: "h2", text: "Pick a layout" },
+      { type: "h2", text: "Arrange your videos" },
       {
         type: "ul",
         items: [
-          "2 columns: the default for comparing two videos. Both get the same size.",
-          "Focus left / right / top: one large main video plus smaller ones. Good for an original with several reactions, or a main broadcast with extra cameras.",
-          "Single row: many videos in a strip. Works best on wide or ultrawide screens.",
-          "Anything else: every video works like a window. Drag the picture to move it and drag its edges or corners to resize it; videos can overlap. The title row at the top, the play button in the middle and the control bar at the bottom still belong to the player. Click a video to play or pause them all, and double-click it to fill the screen and again to restore. Hold Shift while resizing to keep 16:9. Pick a template to line everything up again.",
+          "Videos start in an even grid. The Layout button offers 2 columns, a single row, one large video with smaller ones, and more. Choose Free to move them around or overlap them like windows.",
+          "In Free, drag a tile to move it or drag an edge or corner to resize it. Hold Shift to keep the video at 16:9. Double-click a tile to fill the screen, and double-click again to restore it.",
+          "Pick a template to line the videos up again. Undo restores the layout from when you chose Free or last changed which videos are on screen. Press the check button or Esc to return to the player controls.",
         ],
       },
       {
         type: "tip",
-        text: "Templates size every video at 16:9, so there are no black bars around them. Turn off the label & offset bar when you just want to watch, or press F for fullscreen, which hides everything but the videos.",
+        text: "For a cleaner view, uncheck Show label & offset bar in the Layout panel, or press F to go fullscreen.",
       },
       { type: "h2", text: "Ideas" },
       {

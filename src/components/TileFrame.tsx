@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -15,28 +16,15 @@ import {
   type FreeHandle,
   type Rect,
 } from "@/lib/layouts";
-import { playOrPauseAll } from "@/lib/sync-engine";
 import { useSessionStore } from "@/store/session";
 
 /** Edges closer than this (in screen pixels) snap together. */
 const SNAP_PX = 10;
+const BAR_RELEASE_PX = 40;
 /** A press only becomes a drag once the pointer has moved this far. */
 const DRAG_START_PX = 4;
-/**
- * Two presses on a video within this time count as a double-click; a single
- * click waits this long before it plays or pauses, in case a second follows.
- */
+/** Two presses within this time count as a double-click. */
 const DOUBLE_PRESS_MS = 300;
-/**
- * Parts of the video left to the player itself: its centre play button, the
- * control rows along the bottom (seek bar, time, fullscreen), which grow with
- * the player, and the title row along the top (channel avatar and title,
- * which link to YouTube, and the mute / captions / settings buttons). The
- * sizes cover YouTube's and Twitch's controls with a little room to spare.
- */
-const PLAY_BUTTON_HOLE = { width: 96, height: 72 };
-const CONTROL_BAR = "max(64px, 16%)";
-const TITLE_BAR_PX = 64;
 /** How often to check which player has focus while the page itself is blurred. */
 const IFRAME_FOCUS_POLL_MS = 250;
 const FULL_STAGE: Rect = { x: 0, y: 0, w: FREE_SCALE, h: FREE_SCALE };
@@ -78,9 +66,12 @@ type TileDragOptions = {
   height: number;
   /** Height of the info bar under each video, in pixels. */
   chromePx: number;
+  barTop: number;
+  barBottom: number;
   /** Rects as drawn right now (a template's are computed for this stage). */
   rects: Record<string, Rect>;
   isFree: boolean;
+  isEditing: boolean;
 };
 
 function sameRect(a: Rect, b: Rect) {
@@ -88,12 +79,11 @@ function sameRect(a: Rect, b: Rect) {
 }
 
 /**
- * Window-style move and resize for tiles. Dragging a tile of a template
- * freezes the template into a free layout first. While dragging, the preview
- * rect is drawn for the player too, so the video follows the pointer; the
- * store is only written when the pointer is released.
+ * Window-style move and resize for tiles. Dragging a template tile freezes the
+ * template into a free layout. The preview moves the player with the pointer,
+ * and the final rect is saved on release.
  */
-export function useTileDrag({ width, height, chromePx, rects, isFree }: TileDragOptions) {
+export function useTileDrag({ width, height, chromePx, barTop, barBottom, rects, isFree, isEditing }: TileDragOptions) {
   const freezeLayout = useSessionStore((state) => state.freezeLayout);
   const setFreeRect = useSessionStore((state) => state.setFreeRect);
   const raiseTile = useSessionStore((state) => state.raiseTile);
@@ -102,20 +92,14 @@ export function useTileDrag({ width, height, chromePx, rects, isFree }: TileDrag
   const restoreRects = useRef(new Map<string, Rect>());
   const stopListening = useRef<(() => void) | null>(null);
   const lastPress = useRef<{ id: string; time: number } | null>(null);
-  const clickTimer = useRef<number | null>(null);
 
-  function cancelClick() {
-    if (clickTimer.current !== null) window.clearTimeout(clickTimer.current);
-    clickTimer.current = null;
-  }
+  useEffect(() => () => stopListening.current?.(), []);
 
-  useEffect(
-    () => () => {
-      stopListening.current?.();
-      if (clickTimer.current !== null) window.clearTimeout(clickTimer.current);
-    },
-    [],
-  );
+  useLayoutEffect(() => {
+    if (isEditing) return;
+    lastPress.current = null;
+    stopListening.current?.();
+  }, [isEditing]);
 
   useEffect(() => {
     // A removed handle cannot receive lostpointercapture.
@@ -131,18 +115,19 @@ export function useTileDrag({ width, height, chromePx, rects, isFree }: TileDrag
   }
 
   function start(event: ReactPointerEvent<HTMLElement>, id: string, handle: FreeHandle) {
-    if (event.button !== 0 || width <= 0 || height <= 0 || !rects[id]) return;
+    if (!isEditing || !event.isPrimary || event.button !== 0 || width <= 0 || height <= 0 || !rects[id]) return;
     event.preventDefault();
     event.stopPropagation();
+    // Preventing the default press keeps the old focus. Let Escape reach the viewer.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement) focused.blur();
     stopListening.current?.();
-    // Detect the second press across drag strips before treating it as a drag.
     if (handle === "move") {
       const previous = lastPress.current;
       const isDoublePress =
         previous?.id === id && event.timeStamp - previous.time < DOUBLE_PRESS_MS;
       lastPress.current = isDoublePress ? null : { id, time: event.timeStamp };
       if (isDoublePress) {
-        cancelClick();
         toggleMaximize(id);
         return;
       }
@@ -197,6 +182,11 @@ export function useTileDrag({ width, height, chromePx, rects, isFree }: TileDrag
         snap: moveEvent.altKey
           ? null
           : { x: (SNAP_PX / width) * FREE_SCALE, y: (SNAP_PX / height) * FREE_SCALE },
+        bars: {
+          top: (barTop / height) * FREE_SCALE,
+          bottom: FREE_SCALE - (barBottom / height) * FREE_SCALE,
+          release: (BAR_RELEASE_PX / height) * FREE_SCALE,
+        },
         lockAspect: moveEvent.shiftKey,
         stageAspect: width / height,
         chrome: (chromePx / height) * FREE_SCALE,
@@ -210,17 +200,8 @@ export function useTileDrag({ width, height, chromePx, rects, isFree }: TileDrag
     function onUp(upEvent: PointerEvent) {
       if (upEvent.pointerId !== pointerId) return;
       stop();
-      if (current.isMoving) {
-        if (!sameRect(current.preview, origin)) setFreeRect(id, current.preview);
-        return;
-      }
-      // A click on the video plays or pauses everything, like Space.
-      if (handle === "move") {
-        cancelClick();
-        clickTimer.current = window.setTimeout(() => {
-          clickTimer.current = null;
-          void playOrPauseAll();
-        }, DOUBLE_PRESS_MS);
+      if (current.isMoving && !sameRect(current.preview, origin)) {
+        setFreeRect(id, current.preview);
       }
     }
 
@@ -325,41 +306,18 @@ type HandleStart = (event: ReactPointerEvent<HTMLElement>, handle: FreeHandle) =
 /**
  * Twitch stops its player whenever another element sits over it, even an
  * empty, transparent or click-through one, but not one at zero opacity. The
- * grab strips and resize edges are invisible anyway, so they and their
+ * drag surface and resize edges are invisible anyway, so they and their
  * containers stay at zero opacity; they still take the pointer.
  */
 const UNSEEN_OVER_PLAYER = "opacity-0";
 
-const SURFACE_STRIP = "pointer-events-auto absolute cursor-grab touch-none";
-const HOLE_TOP = `calc(50% - ${PLAY_BUTTON_HOLE.height / 2}px)`;
-const HOLE_BOTTOM = `calc(50% + ${PLAY_BUTTON_HOLE.height / 2}px)`;
-const HOLE_SIDE = `calc(50% - ${PLAY_BUTTON_HOLE.width / 2}px)`;
-
-/**
- * Lets the video itself be grabbed like a window: drag to move, click to play
- * or pause everything, double-click to maximise or restore. It covers the
- * video area (an iframe whose clicks never reach this page) in strips that
- * leave the player's own controls uncovered, so seeking each video to line
- * it up still works.
- */
 export function DragSurface({ onStart }: { onStart: HandleStart }) {
-  const startMove = (event: ReactPointerEvent<HTMLElement>) => onStart(event, "move");
-  const holeRow = { top: HOLE_TOP, width: HOLE_SIDE, height: PLAY_BUTTON_HOLE.height };
   return (
-    <div aria-hidden className={`pointer-events-none absolute inset-0 z-[5] ${UNSEEN_OVER_PLAYER}`}>
-      <div
-        className={`${SURFACE_STRIP} inset-x-0`}
-        style={{ top: TITLE_BAR_PX, height: `calc(${HOLE_TOP} - ${TITLE_BAR_PX}px)` }}
-        onPointerDown={startMove}
-      />
-      <div className={`${SURFACE_STRIP} left-0`} style={holeRow} onPointerDown={startMove} />
-      <div className={`${SURFACE_STRIP} right-0`} style={holeRow} onPointerDown={startMove} />
-      <div
-        className={`${SURFACE_STRIP} inset-x-0`}
-        style={{ top: HOLE_BOTTOM, bottom: CONTROL_BAR }}
-        onPointerDown={startMove}
-      />
-    </div>
+    <div
+      aria-hidden
+      className={`absolute inset-0 z-[15] cursor-grab touch-none ${UNSEEN_OVER_PLAYER}`}
+      onPointerDown={(event) => onStart(event, "move")}
+    />
   );
 }
 

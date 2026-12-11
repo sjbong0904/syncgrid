@@ -80,7 +80,7 @@ export const en: Dictionary = {
       },
       {
         title: "Any layout you want",
-        body: "Start from a template, then move and resize each video like a window. Templates line the videos up edge to edge, like a wall of screens.",
+        body: "Start from a template, or choose Free in Layout to move, resize, or double-click a video to maximize it. Pick a template to line them up again.",
       },
       {
         title: "YouTube and Twitch together",
@@ -191,7 +191,7 @@ export const en: Dictionary = {
   },
   hero: {
     tiles: ["Match", "Watch-along", "Other angle", "Stats feed"],
-    auto: "Auto",
+    layout: "Layout",
   },
   nav: {
     guides: "Guides",

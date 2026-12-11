@@ -48,16 +48,17 @@ export type TileChrome = "bar" | "overlay" | "none";
 type PlayerSlotProps = {
   slot: Slot;
   chrome: TileChrome;
+  isEditing: boolean;
   /** Flush tiles: no rounded corners / borders. */
   compact?: boolean;
   style?: CSSProperties;
-  /** Drawn over the video area, under the info chip (the drag surface). */
+  /** Edit mode's drag surface over the video area. */
   frame?: ReactNode;
   /** Twitch live tiles: the channel's colour, shared with its chat. */
   chatChannel?: ChatChannel;
 };
 
-export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }: PlayerSlotProps) {
+export function PlayerSlot({ slot, chrome, isEditing, compact, style, frame, chatChannel }: PlayerSlotProps) {
   const [adjustOpen, setAdjustOpen] = useState(false);
   // The overlay chip is only on screen while paused, so everything in it shows.
   const pinned = adjustOpen || chrome === "overlay";
@@ -404,12 +405,15 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }:
 
   const nudgeButton =
     "inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded bg-zinc-800 px-1.5 font-mono text-[11px] text-zinc-300 hover:bg-zinc-700 hover:text-white";
+  const border = isEditing
+    ? "border border-rose-500/60 rounded-lg"
+    : compact
+      ? ""
+      : "rounded-lg border border-zinc-800";
 
   return (
     <article
-      className={`group player-tile @container relative flex min-h-0 min-w-0 flex-col overflow-hidden bg-zinc-900 ${
-        compact ? "" : "rounded-lg border border-zinc-800"
-      }`}
+      className={`group player-tile @container relative flex min-h-0 min-w-0 flex-col overflow-hidden bg-zinc-900 ${border}`}
       style={style}
       data-tile-id={slot.id}
     >
@@ -444,7 +448,7 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }:
         ) : null}
       </div>
 
-      {chrome !== "none" ? (
+      {chrome === "bar" || (chrome === "overlay" && !isEditing) ? (
         <div
           className={
             chrome === "overlay"
