@@ -22,7 +22,7 @@ import { formatClock, formatOffset } from "@/lib/time";
 const MASTER = 768; // 12:48 on the master timeline
 const DURATION = 2466; // 41:06
 
-export type HeroLabels = { tiles: [string, string, string, string]; auto: string };
+export type HeroLabels = { tiles: [string, string, string, string]; layout: string };
 
 // Same order as HERO_SCENES; `name` is the screenshot's file name.
 const TILES = [
@@ -87,7 +87,7 @@ export function HeroPreview({ labels }: { labels: HeroLabels }) {
         <span className="hidden shrink-0 text-xs text-zinc-400 sm:inline">1×</span>
         <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-zinc-400">
           <LayoutIcon className="size-4" />
-          <span className="hidden sm:inline">{labels.auto}</span>
+          <span className="hidden sm:inline">{labels.layout}</span>
         </span>
         <FullscreenIcon className="size-4 shrink-0 text-zinc-400" />
         <MoreIcon className="size-4 shrink-0 text-zinc-400" />

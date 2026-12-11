@@ -87,6 +87,15 @@ export function isPresetId(value: string): value is PresetId {
 
 export const EMPTY_LAYOUT: Layout = { preset: "auto", rects: {}, order: [] };
 
+export function hasLayoutChanged(a: Layout, b: Layout): boolean {
+  const entries = Object.entries(a.rects);
+  return a.preset !== b.preset || entries.length !== Object.keys(b.rects).length ||
+    entries.some(([id, rect]) => {
+      const other = b.rects[id];
+      return !other || rect.x !== other.x || rect.y !== other.y || rect.w !== other.w || rect.h !== other.h;
+    });
+}
+
 const MAX_GRID = 12;
 
 function clampInt(value: number, min: number, max: number): number {
@@ -296,7 +305,13 @@ export function freeRectFits(rect: Rect): boolean {
   );
 }
 
-/** Finds room for a 16:9 video and its info bar, preferring larger tiles. */
+function targetTileWidth(others: Rect[]): number {
+  if (others.length === 0) return FREE_NEW_TILE_SIZE;
+  const widths = others.map((rect) => rect.w).sort((a, b) => a - b);
+  return Math.min(FREE_SCALE, widths[Math.floor((widths.length - 1) / 2)]);
+}
+
+/** Finds room for a 16:9 video and its info bar, starting at the existing tile size. */
 export function findFreeSpot(
   others: Rect[],
   { aspect, chrome, insetTop, insetBottom }: FreeStageHint = DEFAULT_FREE_STAGE_HINT,
@@ -304,8 +319,18 @@ export function findFreeSpot(
   const top = Math.ceil(insetTop);
   const bottom = Math.floor(FREE_SCALE - insetBottom);
   const heightPerWidth = aspect / VIDEO_ASPECT;
+  const targetWidth = targetTileWidth(others);
+  // A step can skip the warning threshold or the smallest supported width.
+  const widths = new Set([
+    targetWidth,
+    Math.min(targetWidth, FREE_REARRANGE_MIN_WIDTH),
+    Math.min(targetWidth, FREE_MIN_SIZE),
+  ]);
+  for (let w = targetWidth - FREE_NEW_TILE_STEP; w > FREE_MIN_SIZE; w -= FREE_NEW_TILE_STEP) {
+    widths.add(w);
+  }
 
-  for (let w = FREE_NEW_TILE_SIZE; w >= FREE_MIN_SIZE; w -= FREE_NEW_TILE_STEP) {
+  for (const w of [...widths].sort((a, b) => b - a)) {
     const h = Math.round(w * heightPerWidth + chrome);
     if (h < 1 || h > bottom - top) continue;
 
@@ -337,9 +362,10 @@ export function findFreeSpot(
 export function needsRearrange(layout: Layout, count: number, hint?: FreeStageHint): boolean {
   if (layout.preset !== "free" || count <= 0) return false;
   const occupied = Object.values(layout.rects);
+  const minWidth = Math.min(FREE_REARRANGE_MIN_WIDTH, targetTileWidth(occupied));
   for (let index = 0; index < count; index += 1) {
     const rect = findFreeSpot(occupied, hint);
-    if (!rect || rect.w < FREE_REARRANGE_MIN_WIDTH) return true;
+    if (!rect || rect.w < minWidth) return true;
     occupied.push(rect);
   }
   return false;
@@ -470,6 +496,8 @@ export type FreeDragInput = {
   others: Rect[];
   /** Snap distance per axis in units, or null to turn snapping off. */
   snap: { x: number; y: number } | null;
+  /** Bar edges and the distance to drag past them before they release, in units. */
+  bars?: { top: number; bottom: number; release: number };
   /** Keep the video area 16:9 while resizing. */
   lockAspect: boolean;
   /** Stage width divided by stage height, in pixels. */
@@ -480,14 +508,23 @@ export type FreeDragInput = {
 
 /** The rect a tile gets for one pointer position while it is dragged. */
 export function applyFreeDrag(input: FreeDragInput): Rect {
-  const { handle, origin, dx, dy, others, snap, lockAspect, stageAspect, chrome } = input;
+  const { handle, origin, dx, dy, others, snap, bars, lockAspect, stageAspect, chrome } = input;
+  // Use the pointer's unclamped position so a short bar can release at the stage edge.
+  const rawTop = origin.y + dy;
+  const rawBottom = rawTop + origin.h;
+  const topBar = snap && bars && bars.top > 0 &&
+    rawTop >= bars.top - bars.release && rawTop <= bars.top + snap.y ? bars.top : null;
+  const bottomBar = snap && bars && bars.bottom < FREE_SCALE &&
+    rawBottom >= bars.bottom - snap.y && rawBottom <= bars.bottom + bars.release ? bars.bottom : null;
 
   if (handle === "move") {
     let x = clamp(origin.x + dx, 0, FREE_SCALE - origin.w);
-    let y = clamp(origin.y + dy, 0, FREE_SCALE - origin.h);
+    let y = clamp(rawTop, 0, FREE_SCALE - origin.h);
     if (snap) {
       x += nearestSnap([x, x + origin.w], snapTargets(others, "x"), snap.x);
       y += nearestSnap([y, y + origin.h], snapTargets(others, "y"), snap.y);
+      if (topBar !== null) y = topBar;
+      else if (bottomBar !== null) y = bottomBar - origin.h;
       x = clamp(x, 0, FREE_SCALE - origin.w);
       y = clamp(y, 0, FREE_SCALE - origin.h);
     }
@@ -505,23 +542,24 @@ export function applyFreeDrag(input: FreeDragInput): Rect {
 
   if (movesW) left = clamp(left + dx, 0, right - FREE_MIN_SIZE);
   if (movesE) right = clamp(right + dx, left + FREE_MIN_SIZE, FREE_SCALE);
-  if (movesN) top = clamp(top + dy, 0, bottom - FREE_MIN_SIZE);
-  if (movesS) bottom = clamp(bottom + dy, top + FREE_MIN_SIZE, FREE_SCALE);
+  if (movesN) top = clamp(rawTop, 0, bottom - FREE_MIN_SIZE);
+  if (movesS) bottom = clamp(rawBottom, top + FREE_MIN_SIZE, FREE_SCALE);
 
   if (snap) {
     const xTargets = snapTargets(others, "x");
     const yTargets = snapTargets(others, "y");
     if (movesW) left = clamp(left + nearestSnap([left], xTargets, snap.x), 0, right - FREE_MIN_SIZE);
     if (movesE) right = clamp(right + nearestSnap([right], xTargets, snap.x), left + FREE_MIN_SIZE, FREE_SCALE);
-    if (movesN) top = clamp(top + nearestSnap([top], yTargets, snap.y), 0, bottom - FREE_MIN_SIZE);
-    if (movesS) bottom = clamp(bottom + nearestSnap([bottom], yTargets, snap.y), top + FREE_MIN_SIZE, FREE_SCALE);
+    if (movesN) top = clamp(topBar ?? top + nearestSnap([top], yTargets, snap.y), 0, bottom - FREE_MIN_SIZE);
+    if (movesS) bottom = clamp(bottomBar ?? bottom + nearestSnap([bottom], yTargets, snap.y), top + FREE_MIN_SIZE, FREE_SCALE);
   }
 
   if (lockAspect) {
     // Units are a share of the stage on each axis, so a 16:9 video is
     // h = w × (stage width / stage height) × 9/16 units tall, plus the bar.
     const heightPerWidth = stageAspect / VIDEO_ASPECT;
-    const isWidthDriven = movesW || movesE;
+    const snapsToBar = (movesN && topBar !== null) || (movesS && bottomBar !== null);
+    const isWidthDriven = (movesW || movesE) && !snapsToBar;
     let w = right - left;
     let h = bottom - top;
     if (isWidthDriven) h = w * heightPerWidth + chrome;

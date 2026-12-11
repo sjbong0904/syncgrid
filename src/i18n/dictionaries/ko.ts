@@ -28,7 +28,7 @@ export const ko: Dictionary = {
       },
       {
         title: "원하는 배치",
-        body: "템플릿으로 시작한 뒤, 영상 하나하나를 창처럼 옮기고 크기를 조절. 템플릿을 쓰면 영상끼리 빈틈없이 붙어서 여러 모니터를 이어 붙인 듯한 화면.",
+        body: "템플릿으로 시작한 뒤, Layout에서 Free를 고르면 이동, 크기 조절, 더블클릭으로 최대화. 템플릿을 고르면 다시 정렬.",
       },
       {
         title: "유튜브와 트위치",
@@ -139,7 +139,7 @@ export const ko: Dictionary = {
   },
   hero: {
     tiles: ["경기", "같이보기", "다른 각도", "통계중계"],
-    auto: "자동",
+    layout: "Layout",
   },
   nav: {
     guides: "가이드",

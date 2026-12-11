@@ -61,6 +61,55 @@ export function LayoutIcon({ className }: IconProps) {
   );
 }
 
+export function LinkIcon({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <path d="M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-5.7-5.7l-1.5 1.5M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5" />
+    </Svg>
+  );
+}
+
+export function SpeedIcon({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <path d="M3.5 18a9 9 0 1 1 17 0M12 14l4-4" />
+    </Svg>
+  );
+}
+
+export function CheckIcon({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <path d="m5 12.5 4.5 4.5L19 7.5" />
+    </Svg>
+  );
+}
+
+export function FreeLayoutIcon({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <rect x="3" y="3" width="11" height="9" rx="1.5" />
+      <rect x="10" y="12" width="11" height="9" rx="1.5" />
+    </Svg>
+  );
+}
+
+export function PlusIcon({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <path d="M12 5v14M5 12h14" />
+    </Svg>
+  );
+}
+
+export function UndoIcon({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+    </Svg>
+  );
+}
+
 export function ChatIcon({ className }: IconProps) {
   return (
     <Svg className={className}>

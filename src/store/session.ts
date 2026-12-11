@@ -66,6 +66,8 @@ type SessionState = {
   isSyncing: boolean;
   playbackRate: number;
   layout: Layout;
+  isEditing: boolean;
+  editBaseline: Layout | null;
   freeStageHint: FreeStageHint | undefined;
   showTileInfo: boolean;
   lastRemoved: { slot: Slot; index: number; rect: Rect | null } | null;
@@ -89,6 +91,8 @@ type SessionState = {
   setSyncing: (syncing: boolean) => void;
   setPlaybackRate: (rate: number) => void;
   applyPreset: (preset: PresetId) => void;
+  setEditing: (isEditing: boolean) => void;
+  undoEdit: () => void;
   /** Turns the template on screen (its rects as drawn) into a free layout. */
   freezeLayout: (rects: Record<string, Rect>) => void;
   setFreeStageHint: (hint: FreeStageHint) => void;
@@ -201,6 +205,11 @@ function hydrateLayout(saved: unknown, slots: Slot[]): Layout {
   return reconcileLayout({ preset, rects: {}, order: ids }, ids);
 }
 
+function layoutAfterSlotChange(layout: Layout, count: number, wasEditing: boolean) {
+  const isEditing = wasEditing && count > 0;
+  return { layout, isEditing, editBaseline: isEditing ? layout : null };
+}
+
 const persistStorage = createJSONStorage(() => {
   if (typeof window === "undefined") {
     return {
@@ -241,12 +250,14 @@ export const useSessionStore = create<SessionState>()(
       isSyncing: false,
       playbackRate: 1,
       layout: EMPTY_LAYOUT,
+      isEditing: false,
+      editBaseline: null,
       freeStageHint: undefined,
       showTileInfo: true,
       lastRemoved: null,
 
       addVideos: (items, { canRearrange = false } = {}) => {
-        const { slots, layout, freeStageHint } = get();
+        const { slots, layout, freeStageHint, isEditing } = get();
         const { accepted } = planAdd(items, slots.map((slot) => slot.sourceKey), MAX_SLOTS - slots.length);
 
         if (accepted.length === 0) return 0;
@@ -255,37 +266,33 @@ export const useSessionStore = create<SessionState>()(
           ? { preset: "auto", rects: {}, order: layoutOrder(layout, slots.map((slot) => slot.id)) }
           : layout;
         const nextSlots = [...slots, ...accepted.map((item, index) => createSlot(item, slots.length + index))];
+        const reconciled = reconcileLayout(nextLayout, nextSlots.map((slot) => slot.id), freeStageHint);
         set({
           slots: nextSlots,
-          layout: reconcileLayout(
-            nextLayout,
-            nextSlots.map((slot) => slot.id),
-            freeStageHint,
-          ),
+          ...layoutAfterSlotChange(reconciled, nextSlots.length, isEditing),
         });
         return accepted.length;
       },
 
       removeSlot: (id) => {
-        const { slots, layout } = get();
+        const { slots, layout, isEditing } = get();
         const index = slots.findIndex((slot) => slot.id === id);
-        const removed = index === -1 ? null : slots[index];
+        if (index === -1) return;
+        const removed = slots[index];
         const nextSlots = slots.filter((slot) => slot.id !== id);
         const rect = layout.rects[id] ?? null;
         const rects = { ...layout.rects };
         delete rects[id];
+        const nextLayout = reconcileLayout({ ...layout, rects }, nextSlots.map((slot) => slot.id));
         set({
           slots: nextSlots,
-          layout: reconcileLayout(
-            { ...layout, rects },
-            nextSlots.map((slot) => slot.id),
-          ),
-          ...(removed ? { lastRemoved: { slot: removed, index, rect } } : {}),
+          ...layoutAfterSlotChange(nextLayout, nextSlots.length, isEditing),
+          lastRemoved: { slot: removed, index, rect },
         });
       },
 
       restoreRemoved: () => {
-        const { lastRemoved, slots, layout, freeStageHint } = get();
+        const { lastRemoved, slots, layout, freeStageHint, isEditing } = get();
         if (lastRemoved === null) return;
 
         const { slot, index, rect } = lastRemoved;
@@ -314,13 +321,10 @@ export const useSessionStore = create<SessionState>()(
         if (layout.preset === "free" && rect !== null) {
           rects[restored.id] = rect;
         }
+        const nextLayout = reconcileLayout({ ...layout, rects }, nextSlots.map((item) => item.id), freeStageHint);
         set({
           slots: nextSlots,
-          layout: reconcileLayout(
-            { ...layout, rects },
-            nextSlots.map((item) => item.id),
-            freeStageHint,
-          ),
+          ...layoutAfterSlotChange(nextLayout, nextSlots.length, isEditing),
           lastRemoved: null,
         });
       },
@@ -460,6 +464,17 @@ export const useSessionStore = create<SessionState>()(
         set({ layout: { preset, rects: {}, order: layoutOrder(layout, ids) } });
       },
 
+      setEditing: (isEditing) => {
+        const state = get();
+        if (state.isEditing === isEditing || (isEditing && state.slots.length === 0)) return;
+        set({ isEditing, editBaseline: isEditing ? state.layout : null });
+      },
+
+      undoEdit: () => {
+        const { editBaseline } = get();
+        if (editBaseline !== null) set({ layout: editBaseline });
+      },
+
       freezeLayout: (rects) => {
         const { slots, layout } = get();
         set({
@@ -547,7 +562,7 @@ export const useSessionStore = create<SessionState>()(
 
         set({
           slots,
-          layout,
+          ...layoutAfterSlotChange(layout, slots.length, get().isEditing),
           masterTime: Math.max(0, input.masterTime),
           playbackRate: input.playbackRate,
           isPlaying: false,
@@ -563,6 +578,8 @@ export const useSessionStore = create<SessionState>()(
           isSyncing: false,
           playbackRate: 1,
           layout: EMPTY_LAYOUT,
+          isEditing: false,
+          editBaseline: null,
           lastRemoved: null,
         });
       },
@@ -611,6 +628,8 @@ export const useSessionStore = create<SessionState>()(
           masterTime: Number(saved?.masterTime) || 0,
           playbackRate: Number(saved?.playbackRate) || 1,
           showTileInfo: saved?.showTileInfo ?? true,
+          isEditing: false,
+          editBaseline: null,
           isPlaying: false,
           isSyncing: false,
         };

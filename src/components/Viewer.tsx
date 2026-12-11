@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { AddVideoForm } from "@/components/AddVideoForm";
 import { ChatPanel } from "@/components/ChatPanel";
 import { MasterControls } from "@/components/MasterControls";
 import { PlayerGrid, useCanHover } from "@/components/PlayerGrid";
@@ -29,15 +28,21 @@ const VIDEO_GRID_AREA = "col-start-1 col-end-2 row-start-2 row-end-3";
 type ChromeEdge = "top" | "bottom";
 
 function chromeClassName(edge: ChromeEdge, isOverlay: boolean, isVisible: boolean) {
+  // The bottom bar has no backing panel: only its controls catch the pointer,
+  // so the video behind the gaps stays clickable.
+  const isTop = edge === "top";
   if (!isOverlay) {
-    return `relative z-50 col-span-full bg-zinc-950 ${edge === "top" ? "row-start-1" : "row-start-3"}`;
+    return `relative z-50 col-span-full ${isTop ? "row-start-1 bg-zinc-950" : "pointer-events-none row-start-3"}`;
   }
 
   const position = edge === "top" ? "top-0" : "bottom-0";
   const slideOut = edge === "top" ? "-translate-y-full" : "translate-y-full";
-  // Blur the backdrop on a pseudo-element so the mobile layout panel can
-  // still position itself relative to the viewport.
-  return `absolute inset-x-0 z-30 ${VIDEO_GRID_AREA} ${position} before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:bg-zinc-950/90 before:backdrop-blur transition-[translate,opacity] motion-reduce:transition-none ${
+  // Blur the backdrop on a pseudo-element so popovers can still position
+  // themselves relative to the viewport.
+  const backing = isTop
+    ? "before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:bg-zinc-950/90 before:backdrop-blur"
+    : "pointer-events-none";
+  return `absolute inset-x-0 z-30 ${VIDEO_GRID_AREA} ${position} ${backing} transition-[translate,opacity] motion-reduce:transition-none ${
     isVisible
       ? "opacity-100 duration-400 ease-[cubic-bezier(0.22,1,0.36,1)]"
       : `pointer-events-none opacity-0 duration-250 ease-in ${slideOut}`
@@ -94,6 +99,7 @@ export function Viewer() {
   const [chatOpen, setChatOpen] = useState(false);
   const [isPlaybackBusy, setIsPlaybackBusy] = useState(false);
   const slots = useSessionStore((state) => state.slots);
+  const isEditing = useSessionStore((state) => state.isEditing);
   const channels = useMemo(() => chatChannels(slots), [slots]);
   // The panel only makes sense while a Twitch live tile is on the grid.
   const isChatShown = chatOpen && channels.length > 0;
@@ -104,13 +110,13 @@ export function Viewer() {
   const urlBar = useAutoHideChrome<HTMLElement>({
     enabled: isUrlBarOverlay,
     canHover,
-    holds: !isAnyPlaying,
+    holds: !isAnyPlaying || isEditing,
   });
   const playbackBar = useAutoHideChrome<HTMLDivElement>({
     enabled: isOverlay,
     canHover,
     canRevealOnKeyDown: true,
-    holds: isPlaybackBusy || !isAnyPlaying,
+    holds: isPlaybackBusy || !isAnyPlaying || isEditing,
   });
   const urlBarHeight = useBarHeight(urlBar.bind.ref, isUrlBarOverlay);
   const playbackBarHeight = useBarHeight(playbackBar.bind.ref, isOverlay);
@@ -151,17 +157,22 @@ export function Viewer() {
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
       const typing =
         target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement ||
         target instanceof HTMLSelectElement ||
         target?.isContentEditable;
-      if (typing) return;
-
       const state = useSessionStore.getState();
 
+      const isNonTextInput = target instanceof HTMLInputElement &&
+        (target.type === "range" || target.type === "checkbox");
+      if (event.key === "Escape" && !event.defaultPrevented && state.isEditing && (!typing || isNonTextInput)) {
+        event.preventDefault();
+        state.setEditing(false);
+        return;
+      }
+      if (typing || event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.code === "Space") {
         event.preventDefault();
         void playOrPauseAll();
@@ -215,25 +226,24 @@ export function Viewer() {
           event.stopPropagation();
         }}
       >
-        {/* Keep the URL form reachable by Tab so focus can reveal it. */}
+        {/* Keep the home link reachable by Tab so focus can reveal it. */}
         <header
           {...urlBar.bind}
           hidden={isFullscreen}
-          className={`flex items-start gap-3 border-b border-zinc-800 px-3 py-2 ${chromeClassName("top", isOverlay, urlBar.visible)}`}
+          className={`flex items-center border-b border-zinc-800 px-3 py-2 ${chromeClassName("top", isOverlay, urlBar.visible)}`}
         >
-          <Link href="/" className="hidden shrink-0 pt-2 sm:block" title="SyncGrid home">
+          <Link href="/" className="shrink-0 py-1" title="SyncGrid home">
             <p className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-zinc-50">
               <SyncGridMark className="h-4 w-4" />
               SyncGrid
             </p>
           </Link>
-          <AddVideoForm />
         </header>
         <div className={`flex min-h-0 min-w-0 ${VIDEO_GRID_AREA}`}>
           <PlayerGrid
             isFullscreen={isFullscreen}
-            reservedTop={urlBarHeight}
-            reservedBottom={isFullscreen ? 0 : playbackBarHeight}
+            barTop={urlBarHeight}
+            barBottom={playbackBarHeight}
             chatChannels={channels}
           />
         </div>
@@ -247,7 +257,7 @@ export function Viewer() {
           chromeProps={{
             ...playbackBar.bind,
             inert: !playbackBar.visible,
-            className: `@container border-t border-zinc-800 ${chromeClassName("bottom", isOverlay, playbackBar.visible)}`,
+            className: `@container ${chromeClassName("bottom", isOverlay, playbackBar.visible)}`,
           }}
           onBusyChange={setIsPlaybackBusy}
           hasChat={channels.length > 0}
