@@ -17,3 +17,7 @@ export function getPlayer(slotId: string): MediaPlayer | undefined {
 export function getRegisteredPlayers(): ReadonlyMap<string, MediaPlayer> {
   return players;
 }
+
+export function hasPlayingPlayer(): boolean {
+  return Array.from(players.values()).some((player) => !player.isPaused());
+}

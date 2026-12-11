@@ -13,6 +13,7 @@ import { isFullscreenElement, toggleFullscreen } from "@/lib/fullscreen";
 import { importSessionFromUrl, startUrlSync } from "@/lib/share-sync";
 import { finishTwitchSignIn, startTwitchTokenChecks } from "@/lib/twitch-auth-session";
 import { chatChannels } from "@/lib/twitch-chat";
+import { useAnyPlayerPlaying } from "@/lib/use-any-player-playing";
 import { useAutoHideChrome } from "@/lib/use-auto-hide-chrome";
 import {
   pauseAll,
@@ -99,12 +100,17 @@ export function Viewer() {
   const canHover = useCanHover();
   const isOverlay = ready && slots.length > 0 && (canHover || isFullscreen);
   const isUrlBarOverlay = isOverlay && !isFullscreen;
-  const urlBar = useAutoHideChrome<HTMLElement>({ enabled: isUrlBarOverlay, canHover });
+  const isAnyPlaying = useAnyPlayerPlaying();
+  const urlBar = useAutoHideChrome<HTMLElement>({
+    enabled: isUrlBarOverlay,
+    canHover,
+    holds: !isAnyPlaying,
+  });
   const playbackBar = useAutoHideChrome<HTMLDivElement>({
     enabled: isOverlay,
     canHover,
     canRevealOnKeyDown: true,
-    holds: isPlaybackBusy,
+    holds: isPlaybackBusy || !isAnyPlaying,
   });
   const urlBarHeight = useBarHeight(urlBar.bind.ref, isUrlBarOverlay);
   const playbackBarHeight = useBarHeight(playbackBar.bind.ref, isOverlay);
