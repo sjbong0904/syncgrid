@@ -5,9 +5,11 @@ import {
   FREE_SCALE,
   applyFreeDrag,
   bringToFront,
+  findFreeSpot,
   freezeRects,
   layoutOrder,
   legacyGridToFree,
+  needsRearrange,
   reconcileLayout,
   templateRects,
 } from "../../src/lib/layouts.ts";
@@ -58,6 +60,19 @@ test("templateRects leaves room for gaps and the info bar", () => {
   assert.ok(Math.abs(rects.a.h - (484 / 1000) * FREE_SCALE) < 1e-9);
 });
 
+test("templateRects reserves space for both bars in full-stage coordinates", () => {
+  const rects = templateRects("auto", ["a", "b", "c", "d"], {
+    ...STAGE_16_9,
+    height: 1000,
+    insetTop: 100,
+    insetBottom: 180,
+  });
+  const frozen = freezeRects(rects);
+  assert.deepEqual(frozen.a, { x: 1000, y: 1000, w: 4000, h: 3600 });
+  assert.deepEqual(frozen.d, { x: 5000, y: 4600, w: 4000, h: 3600 });
+  assert.deepEqual(frozen, rects);
+});
+
 test("reconcileLayout keeps overlapping free rects and places new tiles", () => {
   const layout = {
     preset: "free",
@@ -80,6 +95,80 @@ test("reconcileLayout replaces free rects that leave the stage", () => {
   const layout = { preset: "free", rects: { a: { x: 9000, y: 0, w: 4000, h: 4000 } }, order: [] };
   const rect = reconcileLayout(layout, ["a"]).rects.a;
   assert.ok(rect.x + rect.w <= FREE_SCALE);
+});
+
+test("reconcileLayout puts a new tile beside an existing tile", () => {
+  const layout = {
+    preset: "free",
+    rects: { a: { x: 0, y: 0, w: 5000, h: 5000 } },
+    order: ["a"],
+  };
+  const { rects } = reconcileLayout(layout, ["b", "a"]);
+  assert.deepEqual(rects.b, { x: 5000, y: 0, w: 4000, h: 4000 });
+  assert.deepEqual(rects.a, layout.rects.a);
+});
+
+test("reconcileLayout accounts for the stage aspect, info bar, and both insets", () => {
+  const { rects } = reconcileLayout(
+    { preset: "free", rects: {}, order: [] },
+    ["a"],
+    { aspect: 32 / 9, chrome: 250, insetTop: 1000.5, insetBottom: 2000.5 },
+  );
+  assert.deepEqual(rects.a, { x: 0, y: 1001, w: 3000, h: 6250 });
+});
+
+test("findFreeSpot shrinks the tile when the default width does not fit", () => {
+  const rect = findFreeSpot([{ x: 0, y: 0, w: 6500, h: FREE_SCALE }]);
+  assert.deepEqual(rect, { x: 6500, y: 0, w: 3500, h: 3500 });
+});
+
+test("needsRearrange only checks additions to a free layout", () => {
+  const rects = { a: { x: 0, y: 0, w: FREE_SCALE, h: FREE_SCALE } };
+  assert.equal(needsRearrange({ preset: "auto", rects, order: ["a"] }, 1), false);
+  assert.equal(needsRearrange({ preset: "free", rects, order: ["a"] }, 0), false);
+  assert.equal(needsRearrange({ preset: "free", rects, order: ["a"] }, 1), true);
+});
+
+test("needsRearrange rejects a 15% gap and accepts a 30% gap", () => {
+  const layout = { preset: "free", rects: { a: { x: 0, y: 0, w: 8500, h: FREE_SCALE } }, order: ["a"] };
+  assert.equal(needsRearrange(layout, 1), true);
+  layout.rects.a.w = 7000;
+  assert.equal(needsRearrange(layout, 1), false);
+});
+
+test("needsRearrange reserves space for each accepted video without changing the layout", () => {
+  const rect = { x: 0, y: 0, w: 7000, h: FREE_SCALE };
+  const layout = { preset: "free", rects: { a: rect }, order: ["a"] };
+  assert.equal(needsRearrange(layout, 3), false);
+  assert.equal(needsRearrange(layout, 4), true);
+  assert.deepEqual(layout.rects, { a: rect });
+});
+
+test("needsRearrange uses the same aspect, info bar, and insets as placement", () => {
+  const layout = { preset: "free", rects: {}, order: [] };
+  const hint = { aspect: 32 / 9, chrome: 250, insetTop: 1500, insetBottom: 2250 };
+  assert.equal(needsRearrange(layout, 1, hint), false);
+  assert.equal(needsRearrange(layout, 1, { ...hint, insetBottom: 2251 }), true);
+});
+
+test("reconcileLayout falls back to cascading when the stage is full", () => {
+  const fullStage = { x: 0, y: 0, w: FREE_SCALE, h: FREE_SCALE };
+  assert.equal(findFreeSpot([fullStage]), null);
+  const { rects } = reconcileLayout(
+    { preset: "free", rects: { a: fullStage }, order: ["a"] },
+    ["a", "b"],
+  );
+  assert.deepEqual(rects.b, { x: 800, y: 800, w: 4000, h: 4000 });
+});
+
+test("reconcileLayout places multiple new tiles without overlap", () => {
+  const { rects } = reconcileLayout({ preset: "free", rects: {}, order: [] }, ["a", "b", "c", "d"]);
+  assert.deepEqual(rects, {
+    a: { x: 0, y: 0, w: 4000, h: 4000 },
+    b: { x: 4000, y: 0, w: 4000, h: 4000 },
+    c: { x: 0, y: 4000, w: 4000, h: 4000 },
+    d: { x: 4000, y: 4000, w: 4000, h: 4000 },
+  });
 });
 
 test("templates keep no rects and list every id once", () => {

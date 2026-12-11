@@ -17,11 +17,29 @@
 export const FREE_SCALE = 10000;
 export const FREE_MIN_SIZE = 500;
 const FREE_NEW_TILE_SIZE = 4000;
+const FREE_NEW_TILE_STEP = 500;
+const FREE_REARRANGE_MIN_WIDTH = 3000;
 const FREE_CASCADE_START = 300;
 const FREE_CASCADE_STEP = 500;
 const VIDEO_ASPECT = 16 / 9;
 
 export type Rect = { x: number; y: number; w: number; h: number };
+
+/** Vertical measurements are in FREE_SCALE units of stage height. */
+export type FreeStageHint = {
+  /** Stage width divided by stage height, in pixels. */
+  aspect: number;
+  chrome: number;
+  insetTop: number;
+  insetBottom: number;
+};
+
+const DEFAULT_FREE_STAGE_HINT: FreeStageHint = {
+  aspect: VIDEO_ASPECT,
+  chrome: 0,
+  insetTop: 0,
+  insetBottom: 0,
+};
 
 export type PresetId =
   | "auto"
@@ -200,26 +218,31 @@ export type StageSize = {
   /** Height of the info bar under each video, in pixels. */
   chrome: number;
   gap: number;
+  /** Vertical space reserved for viewer controls, in pixels. */
+  insetTop?: number;
+  insetBottom?: number;
 };
 
 /**
  * Lays a grid out on a stage: cells as large as fit with a 16:9 video (plus
- * the info bar), centred. Rects come back in FREE_SCALE units, unrounded.
+ * the info bar), centred between the insets. Rects come back in FREE_SCALE
+ * units of the full stage so they can be frozen into a free layout.
  */
 export function gridRects(grid: GridLayout, stage: StageSize): Record<string, Rect> {
-  const { width, height, chrome, gap } = stage;
-  if (width <= 0 || height <= 0) return {};
+  const { width, height, chrome, gap, insetTop = 0, insetBottom = 0 } = stage;
+  const availableHeight = height - insetTop - insetBottom;
+  if (width <= 0 || availableHeight <= 0) return {};
   const { cols, rows } = grid;
   const cellW = Math.max(
     0,
     Math.min(
       (width - (cols - 1) * gap) / cols,
-      ((height - (rows - 1) * gap) / rows - chrome) * VIDEO_ASPECT,
+      ((availableHeight - (rows - 1) * gap) / rows - chrome) * VIDEO_ASPECT,
     ),
   );
   const cellH = cellW / VIDEO_ASPECT + chrome;
   const left = (width - (cols * cellW + (cols - 1) * gap)) / 2;
-  const top = (height - (rows * cellH + (rows - 1) * gap)) / 2;
+  const top = insetTop + (availableHeight - (rows * cellH + (rows - 1) * gap)) / 2;
   const toX = (px: number) => (px / width) * FREE_SCALE;
   const toY = (px: number) => (px / height) * FREE_SCALE;
   const rects: Record<string, Rect> = {};
@@ -273,7 +296,56 @@ export function freeRectFits(rect: Rect): boolean {
   );
 }
 
-/** Where a tile without a saved rect lands: cascading down-right. */
+/** Finds room for a 16:9 video and its info bar, preferring larger tiles. */
+export function findFreeSpot(
+  others: Rect[],
+  { aspect, chrome, insetTop, insetBottom }: FreeStageHint = DEFAULT_FREE_STAGE_HINT,
+): Rect | null {
+  const top = Math.ceil(insetTop);
+  const bottom = Math.floor(FREE_SCALE - insetBottom);
+  const heightPerWidth = aspect / VIDEO_ASPECT;
+
+  for (let w = FREE_NEW_TILE_SIZE; w >= FREE_MIN_SIZE; w -= FREE_NEW_TILE_STEP) {
+    const h = Math.round(w * heightPerWidth + chrome);
+    if (h < 1 || h > bottom - top) continue;
+
+    const maxX = FREE_SCALE - w;
+    const maxY = bottom - h;
+    const xs = new Set([0, maxX]);
+    const ys = new Set([top, maxY]);
+    // Round away from occupied edges so fractional coordinates can't cause overlap.
+    for (const rect of others) {
+      xs.add(Math.ceil(rect.x + rect.w)).add(Math.floor(rect.x - w));
+      ys.add(Math.ceil(rect.y + rect.h)).add(Math.floor(rect.y - h));
+    }
+    const columns = [...xs].filter((x) => x >= 0 && x <= maxX).sort((a, b) => a - b);
+    const rows = [...ys].filter((y) => y >= top && y <= maxY).sort((a, b) => a - b);
+    for (const y of rows) {
+      for (const x of columns) {
+        const isEmpty = others.every(
+          (rect) =>
+            x + w <= rect.x || rect.x + rect.w <= x || y + h <= rect.y || rect.y + rect.h <= y,
+        );
+        if (isEmpty) return { x, y, w, h };
+      }
+    }
+  }
+  return null;
+}
+
+/** Checks the spots that the accepted additions would occupy in order. */
+export function needsRearrange(layout: Layout, count: number, hint?: FreeStageHint): boolean {
+  if (layout.preset !== "free" || count <= 0) return false;
+  const occupied = Object.values(layout.rects);
+  for (let index = 0; index < count; index += 1) {
+    const rect = findFreeSpot(occupied, hint);
+    if (!rect || rect.w < FREE_REARRANGE_MIN_WIDTH) return true;
+    occupied.push(rect);
+  }
+  return false;
+}
+
+/** Where a tile lands when no empty spot fits. */
 function cascadeRect(index: number): Rect {
   const offset = Math.min(
     FREE_SCALE - FREE_NEW_TILE_SIZE,
@@ -286,15 +358,26 @@ function cascadeRect(index: number): Rect {
  * Makes `layout` valid for `ids`: drops unknown ids, keeps every id in
  * `order` once, and gives free tiles without a valid rect a new one.
  */
-export function reconcileLayout(layout: Layout, ids: string[]): Layout {
+export function reconcileLayout(layout: Layout, ids: string[], hint?: FreeStageHint): Layout {
   const order = mergeOrder(layout.order, ids);
   if (layout.preset !== "free") return { preset: layout.preset, rects: {}, order };
-  const rects: Record<string, Rect> = {};
-  ids.forEach((id, index) => {
+  const placed = new Map<string, Rect>();
+  for (const id of ids) {
     const rect = layout.rects[id];
-    rects[id] = rect && freeRectFits(rect) ? { ...rect } : cascadeRect(index);
+    if (rect && freeRectFits(rect)) placed.set(id, { ...rect });
+  }
+
+  // A missing rect can appear before a saved rect in the slot order.
+  const occupied = [...placed.values()];
+  const entries = ids.map<[string, Rect]>((id, index) => {
+    const existing = placed.get(id);
+    if (existing) return [id, existing];
+    const rect = findFreeSpot(occupied, hint) ?? cascadeRect(index);
+    placed.set(id, rect);
+    occupied.push(rect);
+    return [id, rect];
   });
-  return { preset: "free", rects, order };
+  return { preset: "free", rects: Object.fromEntries(entries), order };
 }
 
 /**

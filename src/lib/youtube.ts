@@ -126,7 +126,7 @@ export function createYouTubePlayer(
   element: HTMLElement,
   videoId: string,
   events: YTPlayerOptions["events"],
-  startSeconds = 0,
+  startSeconds?: number,
 ): YTPlayer {
   if (!window.YT?.Player) {
     throw new Error("YouTube API is not ready");
@@ -139,7 +139,7 @@ export function createYouTubePlayer(
     playerVars: {
       autoplay: 1,
       mute: 1,
-      start: Math.max(0, Math.floor(startSeconds)),
+      ...(startSeconds === undefined ? {} : { start: Math.max(0, Math.floor(startSeconds)) }),
       controls: 1,
       modestbranding: 1,
       rel: 0,

@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { AddVideoForm } from "@/components/AddVideoForm";
 import { ChatPanel } from "@/components/ChatPanel";
 import { MasterControls } from "@/components/MasterControls";
-import { PlayerGrid } from "@/components/PlayerGrid";
+import { PlayerGrid, useCanHover } from "@/components/PlayerGrid";
 import { RemovedToast } from "@/components/RemovedToast";
 import { SyncGridMark } from "@/components/SyncGridMark";
 import { startExtensionBridge } from "@/lib/extension-bridge";
@@ -13,6 +13,8 @@ import { isFullscreenElement, toggleFullscreen } from "@/lib/fullscreen";
 import { importSessionFromUrl, startUrlSync } from "@/lib/share-sync";
 import { finishTwitchSignIn, startTwitchTokenChecks } from "@/lib/twitch-auth-session";
 import { chatChannels } from "@/lib/twitch-chat";
+import { useAnyPlayerPlaying } from "@/lib/use-any-player-playing";
+import { useAutoHideChrome } from "@/lib/use-auto-hide-chrome";
 import {
   pauseAll,
   playOrPauseAll,
@@ -21,6 +23,60 @@ import {
   stopOffsetCaptureLoop,
 } from "@/lib/sync-engine";
 import { useSessionStore } from "@/store/session";
+
+const FALLBACK_EDGE_HEIGHT_PX = 20;
+const VIDEO_GRID_AREA = "col-start-1 col-end-2 row-start-2 row-end-3";
+type ChromeEdge = "top" | "bottom";
+
+function chromeClassName(edge: ChromeEdge, isOverlay: boolean, isVisible: boolean) {
+  if (!isOverlay) {
+    return `relative z-50 col-span-full bg-zinc-950 ${edge === "top" ? "row-start-1" : "row-start-3"}`;
+  }
+
+  const position = edge === "top" ? "top-0" : "bottom-0";
+  const slideOut = edge === "top" ? "-translate-y-full" : "translate-y-full";
+  // Blur the backdrop on a pseudo-element so the mobile layout panel can
+  // still position itself relative to the viewport.
+  return `absolute inset-x-0 z-30 ${VIDEO_GRID_AREA} ${position} before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:bg-zinc-950/90 before:backdrop-blur transition-[translate,opacity] motion-reduce:transition-none ${
+    isVisible
+      ? "opacity-100 duration-400 ease-[cubic-bezier(0.22,1,0.36,1)]"
+      : `pointer-events-none opacity-0 duration-250 ease-in ${slideOut}`
+  }`;
+}
+
+function EdgeHotZone({ edge, height, reveal }: { edge: ChromeEdge; height: number; reveal: () => void }) {
+  // The parent document cannot see pointer movement inside a video iframe.
+  return (
+    <div
+      aria-hidden="true"
+      data-chrome-edge={edge}
+      className={`absolute inset-x-0 z-30 opacity-0 ${VIDEO_GRID_AREA} ${edge === "top" ? "top-0" : "bottom-0"}`}
+      style={{ height: height || FALLBACK_EDGE_HEIGHT_PX }}
+      onPointerEnter={reveal}
+      onPointerMove={reveal}
+      onPointerDown={(event) => {
+        event.preventDefault();
+        reveal();
+      }}
+    />
+  );
+}
+
+function useBarHeight(ref: RefObject<HTMLElement | null>, isOverlay: boolean) {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    const bar = ref.current;
+    if (!isOverlay || !bar) return;
+
+    const observer = new ResizeObserver(([entry]) => {
+      setHeight(entry.borderBoxSize[0]?.blockSize ?? bar.offsetHeight);
+    });
+    observer.observe(bar, { box: "border-box" });
+    return () => observer.disconnect();
+  }, [ref, isOverlay]);
+
+  return isOverlay ? height : 0;
+}
 
 function whenHydrated(callback: () => void): () => void {
   if (useSessionStore.persist.hasHydrated()) {
@@ -33,12 +89,31 @@ function whenHydrated(callback: () => void): () => void {
 export function Viewer() {
   const [ready, setReady] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
+  const didPressEdge = useRef(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [isPlaybackBusy, setIsPlaybackBusy] = useState(false);
   const slots = useSessionStore((state) => state.slots);
   const channels = useMemo(() => chatChannels(slots), [slots]);
   // The panel only makes sense while a Twitch live tile is on the grid.
   const isChatShown = chatOpen && channels.length > 0;
+  const canHover = useCanHover();
+  const isOverlay = ready && slots.length > 0 && (canHover || isFullscreen);
+  const isUrlBarOverlay = isOverlay && !isFullscreen;
+  const isAnyPlaying = useAnyPlayerPlaying();
+  const urlBar = useAutoHideChrome<HTMLElement>({
+    enabled: isUrlBarOverlay,
+    canHover,
+    holds: !isAnyPlaying,
+  });
+  const playbackBar = useAutoHideChrome<HTMLDivElement>({
+    enabled: isOverlay,
+    canHover,
+    canRevealOnKeyDown: true,
+    holds: isPlaybackBusy || !isAnyPlaying,
+  });
+  const urlBarHeight = useBarHeight(urlBar.bind.ref, isUrlBarOverlay);
+  const playbackBarHeight = useBarHeight(playbackBar.bind.ref, isOverlay);
 
   // localStorage restore → optional shared-URL override → keep URL in sync.
   useEffect(() => {
@@ -126,25 +201,55 @@ export function Viewer() {
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-zinc-950 text-zinc-100">
-      <header className="flex items-start gap-3 border-b border-zinc-800 px-3 py-2">
-        <Link href="/" className="hidden shrink-0 pt-2 sm:block" title="SyncGrid home">
-          <p className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-zinc-50">
-            <SyncGridMark className="h-4 w-4" />
-            SyncGrid
-          </p>
-        </Link>
-        <AddVideoForm />
-      </header>
       <div
         ref={stageRef}
-        className="viewer-stage flex min-h-0 flex-1 flex-col bg-zinc-950"
+        className="viewer-stage relative isolate grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)_auto] bg-zinc-950"
+        onPointerDownCapture={(event) => {
+          didPressEdge.current = event.target instanceof HTMLElement && event.target.hasAttribute("data-chrome-edge");
+        }}
+        onClickCapture={(event) => {
+          // A touch can release over a control after the reveal strip disappears.
+          if (!didPressEdge.current || event.detail === 0) return;
+          didPressEdge.current = false;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
       >
-        <div className="relative flex min-h-0 flex-1">
-          <PlayerGrid isFullscreen={isFullscreen} chatChannels={channels} />
-          {isChatShown ? <ChatPanel channels={channels} onClose={() => setChatOpen(false)} /> : null}
+        {/* Keep the URL form reachable by Tab so focus can reveal it. */}
+        <header
+          {...urlBar.bind}
+          hidden={isFullscreen}
+          className={`flex items-start gap-3 border-b border-zinc-800 px-3 py-2 ${chromeClassName("top", isOverlay, urlBar.visible)}`}
+        >
+          <Link href="/" className="hidden shrink-0 pt-2 sm:block" title="SyncGrid home">
+            <p className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-zinc-50">
+              <SyncGridMark className="h-4 w-4" />
+              SyncGrid
+            </p>
+          </Link>
+          <AddVideoForm />
+        </header>
+        <div className={`flex min-h-0 min-w-0 ${VIDEO_GRID_AREA}`}>
+          <PlayerGrid
+            isFullscreen={isFullscreen}
+            reservedTop={urlBarHeight}
+            reservedBottom={isFullscreen ? 0 : playbackBarHeight}
+            chatChannels={channels}
+          />
         </div>
+        {isChatShown ? (
+          <div className="relative z-40 col-start-2 row-start-2 flex min-h-0 max-sm:col-start-1 max-sm:col-end-3">
+            <ChatPanel channels={channels} onClose={() => setChatOpen(false)} />
+          </div>
+        ) : null}
         <MasterControls
           isFullscreen={isFullscreen}
+          chromeProps={{
+            ...playbackBar.bind,
+            inert: !playbackBar.visible,
+            className: `@container border-t border-zinc-800 ${chromeClassName("bottom", isOverlay, playbackBar.visible)}`,
+          }}
+          onBusyChange={setIsPlaybackBusy}
           hasChat={channels.length > 0}
           isChatOpen={isChatShown}
           onToggleChat={() => setChatOpen((open) => !open)}
@@ -153,6 +258,8 @@ export function Viewer() {
             if (stage) void toggleFullscreen(stage);
           }}
         />
+        {!urlBar.visible ? <EdgeHotZone edge="top" height={urlBarHeight} reveal={urlBar.reveal} /> : null}
+        {!playbackBar.visible ? <EdgeHotZone edge="bottom" height={playbackBarHeight} reveal={playbackBar.reveal} /> : null}
       </div>
       <RemovedToast />
     </div>

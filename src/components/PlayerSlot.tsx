@@ -8,7 +8,8 @@ import {
   youtubeErrorMessage,
   YT_STATE,
 } from "@/lib/youtube";
-import { wrapYouTubePlayer } from "@/lib/youtube-adapter";
+import { readYouTubeLiveFlag, wrapYouTubePlayer } from "@/lib/youtube-adapter";
+import { isYouTubeLive } from "@/lib/youtube-live";
 import {
   createTwitchPlayer,
   loadTwitchAPI,
@@ -34,6 +35,8 @@ import type { ChatChannel } from "@/lib/twitch-chat";
 import { useChatStore } from "@/store/chat";
 
 export const TILE_CHROME_HEIGHT = 34;
+const YOUTUBE_LIVE_SAMPLE_INTERVAL_MS = 2000;
+const YOUTUBE_LIVE_SAMPLE_LIMIT = 6;
 
 /**
  * How the label/offset bar is shown: under the video, floating over its top
@@ -73,6 +76,7 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }:
   const removeSlot = useSessionStore((state) => state.removeSlot);
   const retrySlot = useSessionStore((state) => state.retrySlot);
   const canSeek = slotCanSeek(slot);
+  const twitchKind = slot.provider === "twitch" ? slot.kind : undefined;
   const isInFeed = useChatStore(
     (state) => !chatChannel || !state.hiddenLogins.includes(chatChannel.login),
   );
@@ -91,7 +95,7 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }:
     const startPosition = () => {
       const { masterTime } = useSessionStore.getState();
       const item = currentSlot();
-      if (!item || item.kind === "live") return 0;
+      if (!item || item.kind === "live") return undefined;
       return Math.max(0, masterTime + item.offset);
     };
 
@@ -104,19 +108,45 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }:
 
       let ytPlayer: YTPlayer | undefined;
       let hasTriedLoading = false;
+      let liveProbe: number | undefined;
 
-      const markReady = (target: YTPlayer) => {
+      const stopLiveProbe = () => {
+        window.clearInterval(liveProbe);
+        liveProbe = undefined;
+      };
+
+      const markReady = (target: YTPlayer, samples?: number[]) => {
+        const item = currentSlot();
+        if (!item || item.status === "error") return;
+        if (item.kind === "live") {
+          setSlotStatus(slot.id, "ready");
+          return;
+        }
         let duration = 0;
         try {
           duration = target.getDuration();
         } catch {
           duration = 0;
         }
-        if (duration > 0) {
-          setSlotStatus(slot.id, "ready", { duration });
-        } else {
-          setSlotStatus(slot.id, "ready");
+        samples?.push(duration);
+        if (isYouTubeLive(readYouTubeLiveFlag(target), samples)) {
+          useSessionStore.getState().setYouTubeLive(slot.id);
+          stopLiveProbe();
+          return;
         }
+        setSlotStatus(slot.id, "ready", {
+          duration: Number.isFinite(duration) && duration > 0 ? duration : undefined,
+        });
+      };
+
+      const startLiveProbe = (target: YTPlayer) => {
+        const item = currentSlot();
+        if (liveProbe !== undefined || item?.kind !== "vod" || item.status !== "ready") return;
+        const samples: number[] = [];
+        liveProbe = window.setInterval(() => {
+          markReady(target, samples);
+          if (samples.length >= YOUTUBE_LIVE_SAMPLE_LIMIT) stopLiveProbe();
+        }, YOUTUBE_LIVE_SAMPLE_INTERVAL_MS);
       };
 
       void loadYouTubeAPI()
@@ -124,7 +154,6 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }:
           if (cancelled) return;
           // Start where the master timeline currently is, otherwise the offset
           // capture loop mistakes the initial position for a user seek.
-          const offset = startPosition();
           ytPlayer = createYouTubePlayer(
             mount,
             slot.mediaId,
@@ -138,6 +167,7 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }:
                 const adapted = wrapYouTubePlayer(event.target);
                 registerPlayer(slot.id, adapted);
                 holdPlayersPaused(1800);
+                markReady(event.target);
                 try {
                   event.target.setPlaybackQuality("medium");
                 } catch {
@@ -146,16 +176,17 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }:
                 try {
                   event.target.loadVideoById({
                     videoId: slot.mediaId,
-                    startSeconds: Math.max(0, offset),
+                    startSeconds: startPosition(),
                     suggestedQuality: "medium",
                   });
                 } catch {
                   // Constructor autoplay already requested the stream.
                 }
-                markReady(event.target);
+                startLiveProbe(event.target);
               },
               onError: (event) => {
                 if (cancelled) return;
+                stopLiveProbe();
                 primingRef.current = false;
                 setSlotStatus(slot.id, "error", {
                   errorMessage: youtubeErrorMessage(event.data),
@@ -166,6 +197,8 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }:
                 const playing = event.data === YT_STATE.PLAYING;
                 const paused = event.data === YT_STATE.PAUSED;
                 const buffering = event.data === YT_STATE.BUFFERING;
+                markReady(event.target);
+                if (playing) startLiveProbe(event.target);
 
                 if (playing && (primingRef.current || shouldForcePause())) {
                   try {
@@ -175,9 +208,6 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }:
                   }
                 }
 
-                if (primingRef.current && (paused || buffering || playing)) {
-                  markReady(event.target);
-                }
                 if (primingRef.current && paused) {
                   primingRef.current = false;
                 }
@@ -201,15 +231,13 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }:
                     // The player keeps its black frame; a click still starts it.
                   }
                 }
-
-                markReady(event.target);
               },
               onAutoplayBlocked: (event) => {
                 if (cancelled) return;
                 markReady(event.target);
               },
             },
-            offset,
+            startPosition(),
           );
         })
         .catch(() => {
@@ -221,13 +249,14 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }:
         });
 
       destroyNative = () => {
+        stopLiveProbe();
         try {
           ytPlayer?.destroy();
         } catch {
           // Already destroyed.
         }
       };
-    } else {
+    } else if (twitchKind) {
       const mount = document.createElement("div");
       mount.id = `tw-player-${slot.id}`;
       mount.style.width = "100%";
@@ -241,14 +270,14 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }:
           if (cancelled) return;
           // Start where the master timeline currently is, otherwise the offset
           // capture loop mistakes the initial position for a user seek.
-          const offset = startPosition();
+          const offset = startPosition() ?? 0;
           twPlayer = createTwitchPlayer(mount.id, {
-            kind: slot.kind,
+            kind: twitchKind,
             mediaId: slot.mediaId,
             startSeconds: offset,
           });
 
-          const adapted = wrapTwitchPlayer(twPlayer, slot.kind, {
+          const adapted = wrapTwitchPlayer(twPlayer, twitchKind, {
             onPlayRefused: () => {
               if (cancelled) return;
               // A blocked startup may never emit the PAUSE that ends priming.
@@ -262,7 +291,7 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }:
 
           const onReady = () => {
             if (cancelled) return;
-            if (slot.kind === "vod") {
+            if (twitchKind === "vod") {
               try {
                 const duration = twPlayer?.getDuration() ?? 0;
                 setSlotStatus(slot.id, "ready", {
@@ -293,7 +322,7 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }:
                 // Ignore.
               }
             }
-            if (slot.kind === "vod") {
+            if (twitchKind === "vod") {
               try {
                 const duration = twPlayer?.getDuration() ?? 0;
                 if (duration > 0) {
@@ -308,7 +337,7 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }:
           const onPause = () => {
             if (cancelled) return;
             primingRef.current = false;
-            if (slot.kind === "vod") {
+            if (twitchKind === "vod") {
               try {
                 const duration = twPlayer?.getDuration() ?? 0;
                 if (duration > 0) {
@@ -323,7 +352,7 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }:
           };
 
           const onOffline = () => {
-            if (cancelled || slot.kind !== "live") return;
+            if (cancelled || twitchKind !== "live") return;
             setSlotStatus(slot.id, "error", {
               errorMessage: "Channel is offline or can't be played.",
             });
@@ -359,7 +388,7 @@ export function PlayerSlot({ slot, chrome, compact, style, frame, chatChannel }:
       destroyNative?.();
       host.replaceChildren();
     };
-  }, [slot.id, slot.provider, slot.kind, slot.mediaId, slot.nonce, setSlotStatus]);
+  }, [slot.id, slot.provider, twitchKind, slot.mediaId, slot.nonce, setSlotStatus]);
 
   const badge =
     slot.provider === "twitch"

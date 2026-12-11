@@ -4,6 +4,7 @@ export type YTPlayer = {
   seekTo: (seconds: number, allowSeekAhead: boolean) => void;
   getCurrentTime: () => number;
   getDuration: () => number;
+  getVideoData?: () => { isLive?: boolean } | undefined;
   getPlayerState: () => number;
   mute: () => void;
   unMute: () => void;

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { planAdd } from "@/lib/extension-protocol";
 import type { MediaKind, MediaProvider, ParsedMediaInput } from "@/lib/media";
 import {
   EMPTY_LAYOUT,
@@ -8,14 +9,18 @@ import {
   isPresetId,
   layoutOrder,
   legacyGridToFree,
+  needsRearrange,
   reconcileLayout,
   visualOrder,
+  type FreeStageHint,
   type Layout,
   type PresetId,
   type Rect,
 } from "@/lib/layouts";
 
 export const MAX_SLOTS = 12;
+// Keep the legacy name so saved sessions from YT MultiViewer are restored.
+export const SESSION_STORAGE_KEY = "yt-multiviewer-session";
 
 export type SlotStatus = "loading" | "ready" | "error";
 
@@ -61,11 +66,12 @@ type SessionState = {
   isSyncing: boolean;
   playbackRate: number;
   layout: Layout;
+  freeStageHint: FreeStageHint | undefined;
   showTileInfo: boolean;
   lastRemoved: { slot: Slot; index: number; rect: Rect | null } | null;
   restoreRemoved: () => void;
   clearRemoved: () => void;
-  addVideos: (items: ParsedMediaInput[]) => number;
+  addVideos: (items: ParsedMediaInput[], options?: { canRearrange?: boolean }) => number;
   removeSlot: (id: string) => void;
   retrySlot: (id: string) => void;
   setSlotStatus: (
@@ -73,6 +79,7 @@ type SessionState = {
     status: SlotStatus,
     extras?: { duration?: number; errorMessage?: string },
   ) => void;
+  setYouTubeLive: (id: string) => void;
   setTwitchPlayRefused: (id: string, isRefused: boolean) => void;
   setLabel: (id: string, label: string) => void;
   nudgeOffset: (id: string, delta: number) => void;
@@ -84,6 +91,7 @@ type SessionState = {
   applyPreset: (preset: PresetId) => void;
   /** Turns the template on screen (its rects as drawn) into a free layout. */
   freezeLayout: (rects: Record<string, Rect>) => void;
+  setFreeStageHint: (hint: FreeStageHint) => void;
   setFreeRect: (id: string, rect: Rect) => void;
   raiseTile: (id: string) => void;
   setShowTileInfo: (show: boolean) => void;
@@ -132,7 +140,7 @@ function hydrateSlots(persisted: PersistedSlot[] | undefined): Slot[] {
         provider,
         kind,
         mediaId: slot.mediaId,
-        sourceKey: slot.sourceKey ?? `${provider}:${kind}:${slot.mediaId}`,
+        sourceKey: slot.sourceKey ?? `${provider}:${provider === "youtube" ? "vod" : kind}:${slot.mediaId}`,
         label: slot.label ?? "",
         offset: kind === "live" ? 0 : Number(slot.offset) || 0,
         duration: 0,
@@ -233,29 +241,26 @@ export const useSessionStore = create<SessionState>()(
       isSyncing: false,
       playbackRate: 1,
       layout: EMPTY_LAYOUT,
+      freeStageHint: undefined,
       showTileInfo: true,
       lastRemoved: null,
 
-      addVideos: (items) => {
-        const { slots, layout } = get();
-        const existing = new Set(slots.map((slot) => slot.sourceKey));
-        const accepted: Slot[] = [];
-
-        for (const item of items) {
-          if (existing.has(item.sourceKey)) continue;
-          if (slots.length + accepted.length >= MAX_SLOTS) break;
-          existing.add(item.sourceKey);
-          accepted.push(createSlot(item, slots.length + accepted.length));
-        }
+      addVideos: (items, { canRearrange = false } = {}) => {
+        const { slots, layout, freeStageHint } = get();
+        const { accepted } = planAdd(items, slots.map((slot) => slot.sourceKey), MAX_SLOTS - slots.length);
 
         if (accepted.length === 0) return 0;
 
-        const nextSlots = [...slots, ...accepted];
+        const nextLayout: Layout = canRearrange && needsRearrange(layout, accepted.length, freeStageHint)
+          ? { preset: "auto", rects: {}, order: layoutOrder(layout, slots.map((slot) => slot.id)) }
+          : layout;
+        const nextSlots = [...slots, ...accepted.map((item, index) => createSlot(item, slots.length + index))];
         set({
           slots: nextSlots,
           layout: reconcileLayout(
-            layout,
+            nextLayout,
             nextSlots.map((slot) => slot.id),
+            freeStageHint,
           ),
         });
         return accepted.length;
@@ -280,10 +285,9 @@ export const useSessionStore = create<SessionState>()(
       },
 
       restoreRemoved: () => {
-        const lastRemoved = get().lastRemoved;
+        const { lastRemoved, slots, layout, freeStageHint } = get();
         if (lastRemoved === null) return;
 
-        const { slots, layout } = get();
         const { slot, index, rect } = lastRemoved;
         if (
           slots.length >= MAX_SLOTS ||
@@ -315,6 +319,7 @@ export const useSessionStore = create<SessionState>()(
           layout: reconcileLayout(
             { ...layout, rects },
             nextSlots.map((item) => item.id),
+            freeStageHint,
           ),
           lastRemoved: null,
         });
@@ -364,6 +369,18 @@ export const useSessionStore = create<SessionState>()(
                   isTwitchPlayRefused: status === "error" ? undefined : slot.isTwitchPlayRefused,
                 }
               : slot,
+          ),
+        });
+      },
+
+      setYouTubeLive: (id) => {
+        const { slots } = get();
+        const target = slots.find((slot) => slot.id === id);
+        if (target?.provider !== "youtube" || target.kind === "live") return;
+        // Keep the same source key as YouTube input URLs for duplicate detection.
+        set({
+          slots: slots.map((slot) =>
+            slot === target ? { ...slot, kind: "live", offset: 0, duration: 0, status: "ready" } : slot,
           ),
         });
       },
@@ -453,6 +470,18 @@ export const useSessionStore = create<SessionState>()(
         });
       },
 
+      setFreeStageHint: (hint) => {
+        const current = get().freeStageHint;
+        if (
+          current &&
+          current.aspect === hint.aspect &&
+          current.chrome === hint.chrome &&
+          current.insetTop === hint.insetTop &&
+          current.insetBottom === hint.insetBottom
+        ) return;
+        set({ freeStageHint: hint });
+      },
+
       setFreeRect: (id, rect) => {
         const { slots, layout } = get();
         if (layout.preset !== "free") return;
@@ -539,9 +568,7 @@ export const useSessionStore = create<SessionState>()(
       },
     }),
     {
-      // Legacy key from the old "YT MultiViewer" name; renaming it would
-      // drop everyone's saved session.
-      name: "yt-multiviewer-session",
+      name: SESSION_STORAGE_KEY,
       version: 5,
       storage: persistStorage,
       migrate: (persisted) => persisted as never,

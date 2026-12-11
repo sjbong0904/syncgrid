@@ -101,3 +101,12 @@ test("the tile list changes on add, remove and reorder, not on player state", ()
   assert.equal(haveTilesChanged([b, a], [a, b]), true);
   assert.equal(haveTilesChanged([{ ...a, offset: 99 }, b], [a, b]), false);
 });
+
+test("a detected YouTube broadcast updates its tile summary without changing its source key", () => {
+  const vod = slot("a", "youtube:vod:x1");
+  const live = { ...vod, kind: "live" };
+  assert.equal(haveTilesChanged([live], [vod]), true);
+  assert.deepEqual(summarizeTiles([live]), [
+    { id: "a", provider: "youtube", kind: "live", mediaId: "x1", sourceKey: "youtube:vod:x1" },
+  ]);
+});

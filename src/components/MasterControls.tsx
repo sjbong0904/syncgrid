@@ -1,6 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentPropsWithRef,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import {
   ChatIcon,
   ExitFullscreenIcon,
@@ -12,6 +21,13 @@ import {
   SpinnerIcon,
 } from "@/components/ControlIcons";
 import { LayoutPanel } from "@/components/LayoutPanel";
+import {
+  getTimelineMode,
+  timelineThumbPosition,
+  timelineTimeAtPosition,
+  TIMELINE_STEP,
+  TIMELINE_THUMB_SIZE,
+} from "@/lib/master-timeline";
 import { formatClock } from "@/lib/time";
 import {
   applyPlaybackRateToAll,
@@ -26,12 +42,12 @@ const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const KEYCAP = "rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[11px] text-zinc-200";
 const GHOST =
   "inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
-/** In fullscreen, hide the bar after this long without pointer or key input. */
-const IDLE_MS = 2500;
 
 type MasterControlsProps = {
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
+  chromeProps: ComponentPropsWithRef<"div">;
+  onBusyChange: (isBusy: boolean) => void;
   /** A Twitch live tile is on the grid, so there is chat to show. */
   hasChat: boolean;
   isChatOpen: boolean;
@@ -41,6 +57,8 @@ type MasterControlsProps = {
 export function MasterControls({
   isFullscreen,
   onToggleFullscreen,
+  chromeProps,
+  onBusyChange,
   hasChat,
   isChatOpen,
   onToggleChat,
@@ -54,7 +72,9 @@ export function MasterControls({
   const setMasterTime = useSessionStore((state) => state.setMasterTime);
   const setPlaybackRate = useSessionStore((state) => state.setPlaybackRate);
   const duration = useMemo(() => getMasterDuration(slots), [slots]);
-  const disabled = slots.length === 0 || isSyncing;
+  const { mode, liveCount } = useMemo(() => getTimelineMode(slots), [slots]);
+  const disabled = mode === "empty" || isSyncing;
+  const canScrub = !disabled && mode !== "live-only" && duration > 0;
 
   const [layoutOpen, setLayoutOpen] = useState(false);
   const closeLayout = useCallback(() => setLayoutOpen(false), []);
@@ -65,56 +85,68 @@ export function MasterControls({
   // thumb jump back under the cursor.
   const [scrub, setScrub] = useState<number | null>(null);
   const scrubRef = useRef<number | null>(null);
+  const [scrubPointer, setScrubPointer] = useState<number | null>(null);
+  const [hover, setHover] = useState<{ x: number; width: number } | null>(null);
+  if (!canScrub && (scrub !== null || scrubPointer !== null || hover !== null)) {
+    setScrub(null);
+    setScrubPointer(null);
+    setHover(null);
+  }
+  useEffect(() => {
+    if (!canScrub) scrubRef.current = null;
+  }, [canScrub]);
+
   const shownTime = scrub ?? masterTime;
-  const sliderMax = Math.max(duration, shownTime, 1);
+  const sliderMax = duration || 1;
+  const sliderValue = duration > 0 ? Math.min(shownTime, sliderMax) : 0;
+  const thumbPosition = timelineThumbPosition(sliderValue, sliderMax);
+  const hoverBubble = hover && {
+    time: timelineTimeAtPosition(hover.x, hover.width, sliderMax),
+    left: `${(hover.x / hover.width) * 100}%`,
+  };
+  const bubble = scrubPointer === null ? hoverBubble : { time: sliderValue, left: thumbPosition };
+
+  function previewAtPointer(event: ReactPointerEvent<HTMLInputElement>) {
+    if (!canScrub || scrubPointer !== null || event.pointerType === "touch") return;
+    const { left, width } = event.currentTarget.getBoundingClientRect();
+    if (width > 0) {
+      setHover({ x: Math.min(width, Math.max(0, event.clientX - left)), width });
+    }
+  }
 
   const commitScrub = useCallback(() => {
     const value = scrubRef.current;
-    if (value === null) return;
     scrubRef.current = null;
     setScrub(null);
+    setScrubPointer(null);
+    setHover(null);
+    if (value === null || !canScrub) return;
     const { isPlaying: playing } = useSessionStore.getState();
-    setMasterTime(value);
+    setMasterTime(Math.min(value, sliderMax));
     void seekAllToMaster(playing);
-  }, [setMasterTime]);
+  }, [canScrub, setMasterTime, sliderMax]);
 
   useEffect(() => {
-    if (scrub === null) return;
-    window.addEventListener("pointerup", commitScrub);
-    window.addEventListener("pointercancel", commitScrub);
-    return () => {
-      window.removeEventListener("pointerup", commitScrub);
-      window.removeEventListener("pointercancel", commitScrub);
-    };
-  }, [scrub, commitScrub]);
-
-  // Fullscreen: fade the bar out while playing and the user isn't moving,
-  // like a normal video player. Any pointer or key input brings it back.
-  const [idle, setIdle] = useState(false);
-  const canAutoHide =
-    isFullscreen && isPlaying && !layoutOpen && !menuOpen && scrub === null;
-  useEffect(() => {
-    if (!canAutoHide) return;
-    let timer = window.setTimeout(() => setIdle(true), IDLE_MS);
-    function wake() {
-      setIdle(false);
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => setIdle(true), IDLE_MS);
+    if (scrubPointer === null) return;
+    function onPointerEnd(event: PointerEvent) {
+      if (event.pointerId === scrubPointer) commitScrub();
     }
-    document.addEventListener("pointermove", wake);
-    document.addEventListener("pointerdown", wake);
-    document.addEventListener("keydown", wake);
+    window.addEventListener("pointerup", onPointerEnd);
+    window.addEventListener("pointercancel", onPointerEnd);
     return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener("pointermove", wake);
-      document.removeEventListener("pointerdown", wake);
-      document.removeEventListener("keydown", wake);
+      window.removeEventListener("pointerup", onPointerEnd);
+      window.removeEventListener("pointercancel", onPointerEnd);
     };
-  }, [canAutoHide]);
-  const hidden = canAutoHide && idle;
+  }, [scrubPointer, commitScrub]);
+
+  const isBusy = mode !== "empty" &&
+    (layoutOpen || menuOpen || (canScrub && (bubble !== null || scrub !== null)));
+  useEffect(() => {
+    onBusyChange(isBusy);
+  }, [isBusy, onBusyChange]);
 
   // Nothing to control yet: the empty-state card carries the page.
-  if (slots.length === 0) return null;
+  if (mode === "empty") return null;
 
   const presetLabel =
     layoutPreset === "free"
@@ -123,17 +155,9 @@ export function MasterControls({
   const playLabel = isSyncing ? "Syncing…" : isPlaying ? "Pause all" : "Play all";
 
   return (
-    <div
-      className={
-        isFullscreen
-          ? `fixed inset-x-0 bottom-0 z-50 border-t border-zinc-800/80 bg-zinc-950/90 backdrop-blur transition-opacity duration-300 ${
-              hidden ? "pointer-events-none opacity-0" : "opacity-100"
-            }`
-          : "relative z-50 shrink-0 border-t border-zinc-800 bg-zinc-950"
-      }
-    >
-      {/* One row on wider screens; on phones the timeline takes its own row on top. */}
-      <div className="flex flex-wrap items-center gap-x-1 gap-y-2 px-3 py-2 sm:flex-nowrap">
+    <div {...chromeProps}>
+      {/* Chat can narrow the controls even on a wide screen. */}
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-2 px-3 py-2 @min-[640px]:flex-nowrap">
         <button
           type="button"
           disabled={disabled}
@@ -145,37 +169,80 @@ export function MasterControls({
           {isSyncing ? <SpinnerIcon /> : isPlaying ? <PauseIcon /> : <PlayIcon />}
         </button>
 
-        <div className="order-first flex basis-full items-center gap-3 sm:order-none sm:mx-2 sm:basis-0 sm:flex-1">
-          <span className="font-mono text-xs tabular-nums text-zinc-300">
-            {formatClock(shownTime)}
-          </span>
-          <input
-            type="range"
-            min={0}
-            max={sliderMax}
-            step={0.1}
-            value={Math.min(shownTime, sliderMax)}
-            disabled={disabled}
-            onChange={(event) => {
-              const value = Number(event.target.value);
-              scrubRef.current = value;
-              setScrub(value);
-            }}
-            onKeyUp={(event) => {
-              if (
-                ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(
-                  event.key,
-                )
-              ) {
-                commitScrub();
-              }
-            }}
-            aria-label="Master timeline"
-            className="min-w-0 flex-1 accent-rose-500 disabled:opacity-40"
-          />
-          <span className="font-mono text-xs tabular-nums text-zinc-400">
-            {duration > 0 ? formatClock(duration) : "--:--"}
-          </span>
+        <div className="order-first flex basis-full items-center gap-3 @min-[640px]:order-none @min-[640px]:mx-2 @min-[640px]:basis-0 @min-[640px]:flex-1">
+          {mode === "live-only" ? (
+            <span
+              title="Live videos play in real time and have no timeline"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-200"
+            >
+              <span aria-hidden className="size-2 rounded-full bg-rose-500" />
+              LIVE
+            </span>
+          ) : (
+            <>
+              <span className="font-mono text-xs tabular-nums text-zinc-300">
+                {formatClock(shownTime)}
+              </span>
+              <div className="relative flex min-w-0 flex-1">
+                <input
+                  type="range"
+                  min={0}
+                  max={sliderMax}
+                  step={TIMELINE_STEP}
+                  value={sliderValue}
+                  disabled={!canScrub}
+                  onPointerEnter={previewAtPointer}
+                  onPointerMove={previewAtPointer}
+                  onPointerLeave={() => setHover(null)}
+                  onPointerDown={(event) => {
+                    if (!canScrub || !event.isPrimary || event.button !== 0) return;
+                    setScrub(event.currentTarget.valueAsNumber);
+                    setScrubPointer(event.pointerId);
+                    setHover(null);
+                  }}
+                  onChange={(event) => {
+                    const value = event.currentTarget.valueAsNumber;
+                    scrubRef.current = value;
+                    setScrub(value);
+                  }}
+                  onBlur={commitScrub}
+                  onKeyUp={(event) => {
+                    if (
+                      ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(
+                        event.key,
+                      )
+                    ) {
+                      commitScrub();
+                    }
+                  }}
+                  aria-label="Master timeline"
+                  aria-valuetext={duration > 0 ? formatClock(sliderValue) : "Timeline unavailable"}
+                  className="master-timeline h-6 w-full touch-none disabled:opacity-40"
+                  style={{
+                    "--timeline-thumb-size": `${TIMELINE_THUMB_SIZE}px`,
+                    "--timeline-progress": thumbPosition,
+                  } as CSSProperties}
+                />
+                {canScrub && bubble ? (
+                  <span
+                    aria-hidden
+                    className="pointer-events-none absolute bottom-full z-10 mb-1 -translate-x-1/2 whitespace-nowrap rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-xs tabular-nums text-zinc-100"
+                    style={{ left: bubble.left }}
+                  >
+                    {formatClock(bubble.time)}
+                  </span>
+                ) : null}
+              </div>
+              <span className="font-mono text-xs tabular-nums text-zinc-400">
+                {duration > 0 ? formatClock(duration) : "--:--"}
+              </span>
+              {mode === "mixed" ? (
+                <span title="Live videos don't follow the timeline" className="shrink-0 text-xs text-zinc-400">
+                  +{liveCount} live
+                </span>
+              ) : null}
+            </>
+          )}
         </div>
 
         <select
@@ -199,7 +266,7 @@ export function MasterControls({
           )}
         </select>
 
-        <div className="relative">
+        <div className="@min-[640px]:relative">
           <button
             type="button"
             data-layout-toggle
@@ -208,7 +275,7 @@ export function MasterControls({
             className={`${GHOST} ${layoutOpen ? "bg-zinc-800 text-zinc-100" : ""}`}
           >
             <LayoutIcon />
-            <span className="hidden sm:inline">Layout ·</span>
+            <span className="hidden @min-[640px]:inline">Layout ·</span>
             <span className="text-zinc-400">{presetLabel}</span>
           </button>
           {layoutOpen ? <LayoutPanel onClose={closeLayout} /> : null}
@@ -218,12 +285,13 @@ export function MasterControls({
           <button
             type="button"
             onClick={onToggleChat}
+            aria-label="Chat"
             aria-pressed={isChatOpen}
             title={isChatOpen ? "Hide Twitch chat" : "Show Twitch chat"}
             className={`${GHOST} ${isChatOpen ? "bg-zinc-800 text-zinc-100" : ""}`}
           >
             <ChatIcon />
-            <span className="hidden sm:inline">Chat</span>
+            <span className="hidden @min-[640px]:inline">Chat</span>
           </button>
         ) : null}
 
@@ -265,7 +333,7 @@ function MoreMenu({ open, setOpen }: { open: boolean; setOpen: (open: boolean) =
   }, [open, setOpen]);
 
   return (
-    <div ref={rootRef} className="relative ml-auto sm:ml-0">
+    <div ref={rootRef} className="relative ml-auto @min-[640px]:ml-0">
       <button
         type="button"
         onClick={() => setOpen(!open)}
@@ -280,7 +348,7 @@ function MoreMenu({ open, setOpen }: { open: boolean; setOpen: (open: boolean) =
         <div
           role="dialog"
           aria-label="Shortcuts, tips and more"
-          className="absolute bottom-full right-0 z-50 mb-2 w-72 rounded-xl border border-zinc-700 bg-zinc-900 p-4 text-xs text-zinc-300 shadow-2xl"
+          className="absolute bottom-full right-0 z-50 mb-2 w-[min(18rem,calc(100cqw-1.5rem))] rounded-xl border border-zinc-700 bg-zinc-900 p-4 text-xs text-zinc-300 shadow-2xl"
         >
           <p className="font-medium text-zinc-100">Shortcuts</p>
           <dl className="mt-2 grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5">

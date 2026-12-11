@@ -110,6 +110,8 @@ export function haveTilesChanged(
 ): boolean {
   return (
     next.length !== previous.length ||
-    next.some((tile, index) => tile.id !== previous[index].id)
+    next.some((tile, index) =>
+      tile.id !== previous[index].id || tile.kind !== previous[index].kind,
+    )
   );
 }

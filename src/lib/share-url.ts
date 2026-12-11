@@ -1,14 +1,14 @@
 /**
  * Share-link query parameters.
  *
- * v: one per source, in order. Codes are yt (YouTube VOD), tv (Twitch VOD),
- *    and tl (Twitch live; offset is always 0).
+ * v: one per source, in order. Codes are yt (YouTube VOD), yl (YouTube live),
+ *    tv (Twitch VOD), and tl (Twitch live). Live offsets are always 0.
  *    Empty label and offset 0: code~mediaId
  *    Empty label and offset != 0: code~mediaId~offset
  *    Label present: code~mediaId~offset~label
  *    Offset is rounded to 0.1 and a trailing ".0" is removed (12.5, -3, 0).
  *    Label is trimmed.
- * t: Math.floor(masterTime). Omitted when <= 0.
+ * t: Math.floor(masterTime). Omitted when <= 0 or there are only live sources.
  * r: playbackRate. Omitted when 1.
  * l: omitted when layout is null. A named preset is l=<preset>. Custom is
  *    {cols}x{rows} plus _x.y.w.h for each rect, or _- for a null rect.
@@ -69,8 +69,8 @@ function formatOffset(offset: number): string {
   return negative ? `-${body}` : body;
 }
 
-function shareCode(source: SharedSource): "yt" | "tv" | "tl" | null {
-  if (source.provider === "youtube" && source.kind === "vod") return "yt";
+function shareCode(source: SharedSource): "yt" | "yl" | "tv" | "tl" | null {
+  if (source.provider === "youtube") return source.kind === "live" ? "yl" : "yt";
   if (source.provider === "twitch" && source.kind === "vod") return "tv";
   if (source.provider === "twitch" && source.kind === "live") return "tl";
   return null;
@@ -80,7 +80,7 @@ function encodeSource(source: SharedSource): string | null {
   const code = shareCode(source);
   if (code == null) return null;
   const label = source.label.trim();
-  const offset = code === "tl" ? 0 : source.offset;
+  const offset = source.kind === "live" ? 0 : source.offset;
   const offsetText = formatOffset(offset);
   if (label === "") {
     return offsetText === "0"
@@ -124,7 +124,7 @@ export function buildShareSearch(state: SharedState): string {
   });
 
   const master = Math.floor(state.masterTime);
-  if (master > 0) {
+  if (master > 0 && state.sources.some((source) => source.kind === "vod")) {
     parts.push(`t=${encodeURIComponent(String(master))}`);
   }
 
@@ -159,10 +159,10 @@ function parseSource(
   let kind: MediaKind;
   let mediaId: string;
 
-  if (code === "yt") {
+  if (code === "yt" || code === "yl") {
     if (!YT_ID_RE.test(idPart)) return null;
     provider = "youtube";
-    kind = "vod";
+    kind = code === "yl" ? "live" : "vod";
     mediaId = idPart;
   } else if (code === "tv") {
     if (!TV_ID_RE.test(idPart)) return null;
@@ -178,13 +178,13 @@ function parseSource(
     return null;
   }
 
-  const offset = code === "tl" ? 0 : parseOffset(parts[2]);
+  const offset = kind === "live" ? 0 : parseOffset(parts[2]);
   const label = (parts.length > 3 ? parts.slice(3).join("~") : "")
     .trim()
     .slice(0, 40);
 
   return {
-    key: `${code}~${mediaId}`,
+    key: `${provider === "youtube" ? "yt" : code}~${mediaId}`,
     source: { provider, kind, mediaId, offset, label },
   };
 }

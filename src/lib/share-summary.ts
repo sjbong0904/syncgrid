@@ -45,7 +45,9 @@ export function shareDescription(state: SharedState): string {
   const parts = [count === 1 ? "1 video in sync" : `${count} videos in sync`];
   if (youtube) parts.push(`YouTube ${youtube}`);
   if (twitch) parts.push(`Twitch ${twitch}`);
-  if (state.masterTime >= 1) parts.push(`from ${formatClock(state.masterTime)}`);
+  if (state.masterTime >= 1 && state.sources.some((source) => source.kind === "vod")) {
+    parts.push(`from ${formatClock(state.masterTime)}`);
+  }
   if (state.playbackRate !== 1) parts.push(`${state.playbackRate}x speed`);
   return parts.join(" · ");
 }
