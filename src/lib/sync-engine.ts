@@ -18,7 +18,9 @@ let masterStartedAt = 0;
 let masterTimeAtStart = 0;
 let pauseHoldUntil = 0;
 let ignoreCaptureUntil = 0;
+let playSeekVersion = 0;
 const pauseRetryTimers: number[] = [];
+const awaitingShowSeek = new WeakSet<MediaPlayer>();
 // Slots seen playing since the master last started; see driftAction.
 const playedThisRun = new Set<string>();
 // The slot whose pause stopped the master; playing it again resumes the master.
@@ -28,7 +30,7 @@ function usableSlots(): Array<{ slot: Slot; player: MediaPlayer }> {
   const { slots } = useSessionStore.getState();
   const ready: Array<{ slot: Slot; player: MediaPlayer }> = [];
   for (const slot of slots) {
-    if (slot.status === "error") continue;
+    if (slot.isHidden || slot.status === "error") continue;
     const player = getPlayer(slot.id);
     if (!player) continue;
     ready.push({ slot, player });
@@ -265,6 +267,7 @@ export function startDriftLoop(): void {
 
 export async function seekAllToMaster(thenPlay: boolean): Promise<void> {
   const { masterTime, playbackRate, setSyncing } = useSessionStore.getState();
+  const seekVersion = playSeekVersion;
   heldSlotId = null;
   // Stop the running drift loop first; otherwise it keeps advancing the old
   // timeline while we wait for seeks and the new position gets overwritten.
@@ -286,6 +289,11 @@ export async function seekAllToMaster(thenPlay: boolean): Promise<void> {
   );
 
   if (thenPlay) {
+    const { slots } = useSessionStore.getState();
+    if (seekVersion !== playSeekVersion || slots.every((slot) => slot.isHidden)) {
+      setSyncing(false);
+      return;
+    }
     commitPlaying(masterTime);
     for (const { player } of usableSlots()) {
       applyRate(player, playbackRate);
@@ -313,6 +321,7 @@ export async function seekAllToMaster(thenPlay: boolean): Promise<void> {
 }
 
 export async function playAll(): Promise<void> {
+  if (!useSessionStore.getState().slots.some((slot) => !slot.isHidden)) return;
   await seekAllToMaster(true);
 }
 
@@ -332,14 +341,42 @@ export async function playOrPauseAll(): Promise<void> {
   else await playAll();
 }
 
+export function setSlotHidden(id: string, isHidden: boolean): void {
+  const { slots, isPlaying, setHidden } = useSessionStore.getState();
+  const slot = slots.find((item) => item.id === id);
+  if (!slot || Boolean(slot.isHidden) === isHidden) return;
+
+  const player = getPlayer(id);
+  if (isHidden) {
+    if (!slots.some((item) => item.id !== id && !item.isHidden)) {
+      // Cancel an in-flight play request even if this slot is shown again before it settles.
+      playSeekVersion += 1;
+      if (isPlaying) pauseAll();
+    }
+    setHidden(id, true);
+    if (player) pausePlayer(player);
+    if (heldSlotId === id) heldSlotId = null;
+    playedThisRun.delete(id);
+    return;
+  }
+
+  // Twitch needs the embed to be visible when it receives the play command.
+  flushSync(() => setHidden(id, false));
+  ignoreOffsetCapture(SEEK_TIMEOUT_MS);
+  if (player?.canSeek && slotCanSeek(slot)) awaitingShowSeek.add(player);
+  seekSlotToMaster(id);
+}
+
 export function seekSlotToMaster(slotId: string): void {
   const { masterTime, slots, isPlaying, playbackRate } = useSessionStore.getState();
   const slot = slots.find((item) => item.id === slotId);
   const player = getPlayer(slotId);
-  if (!slot || !player || !slotCanSeek(slot) || !player.canSeek) return;
+  if (!slot || slot.isHidden || !player) return;
   ignoreOffsetCapture(1200);
   try {
-    player.seekTo(Math.max(0, masterTime + slot.offset));
+    if (slotCanSeek(slot) && player.canSeek) {
+      player.seekTo(Math.max(0, masterTime + slot.offset));
+    }
     applyRate(player, playbackRate);
     if (isPlaying) {
       player.play();
@@ -371,7 +408,7 @@ function captureUserSeeks(): void {
   if (!isPlaying && heldSlotId !== null) {
     const slot = useSessionStore.getState().slots.find((item) => item.id === heldSlotId);
     const player = slot ? getPlayer(slot.id) : undefined;
-    if (!slot || !player || !slotCanSeek(slot)) {
+    if (!slot || slot.isHidden || !player || !slotCanSeek(slot)) {
       heldSlotId = null;
     } else {
       try {
@@ -398,8 +435,14 @@ function captureUserSeeks(): void {
       continue;
     }
 
-    const expected = masterTime + slot.offset;
-    if (Math.abs(current - expected) < threshold) continue;
+    const expected = Math.max(0, Math.min(slot.duration || Infinity, masterTime + slot.offset));
+    const isAligned = Math.abs(current - expected) < threshold;
+    if (awaitingShowSeek.has(player)) {
+      // A slow embed can report its old position even after the capture hold expires.
+      if (isAligned) awaitingShowSeek.delete(player);
+      continue;
+    }
+    if (isAligned) continue;
     // Players report 0 until they have actually started (and clamp negative
     // targets to 0), so a reading near 0 is never treated as a user seek.
     if (current < 0.5) continue;

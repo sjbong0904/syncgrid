@@ -15,7 +15,7 @@ import {
   useRaiseOnPlayerFocus,
   useTileDrag,
 } from "@/components/TileFrame";
-import { FREE_SCALE, templateRects, tilePlacement, type FreeHandle } from "@/lib/layouts";
+import { FREE_SCALE, templateRects, tilePlacement, visibleLayout, type FreeHandle } from "@/lib/layouts";
 import type { ChatChannel } from "@/lib/twitch-chat";
 import { useSessionStore } from "@/store/session";
 
@@ -89,7 +89,8 @@ export function PlayerGrid({ isFullscreen, barTop, barBottom, chatChannels }: Pl
   // when letterboxed black meets black.
   const gap = flush ? 1 : 6;
   const padding = flush ? 0 : 8;
-  const insetTop = Math.max(0, barTop - padding);
+  const topOverlap = Math.max(0, barTop - padding);
+  const insetTop = isFullscreen ? 0 : topOverlap;
   const bottomOverlap = Math.max(0, barBottom - padding);
   const insetBottom = isFullscreen ? 0 : bottomOverlap;
   const isFree = layout.preset === "free";
@@ -109,12 +110,14 @@ export function PlayerGrid({ isFullscreen, barTop, barBottom, chatChannels }: Pl
   // them into columns. Display-only, so the saved/shared layout stays "auto".
   const narrowPortrait =
     stage.width > 0 && stage.width < 640 && stage.height > stage.width;
+  const hiddenIds = new Set(slots.filter((slot) => slot.isHidden).map((slot) => slot.id));
+  const drawnLayout = visibleLayout(layout, hiddenIds);
   const rects =
-    layout.preset === "free"
-      ? layout.rects
+    drawnLayout.preset === "free"
+      ? drawnLayout.rects
       : templateRects(
-          narrowPortrait && layout.preset === "auto" ? "stack" : layout.preset,
-          layout.order,
+          narrowPortrait && drawnLayout.preset === "auto" ? "stack" : drawnLayout.preset,
+          drawnLayout.order,
           {
             width: stage.width,
             height: stage.height,
@@ -129,7 +132,7 @@ export function PlayerGrid({ isFullscreen, barTop, barBottom, chatChannels }: Pl
     width: stage.width,
     height: stage.height,
     chromePx,
-    barTop: insetTop,
+    barTop: topOverlap,
     barBottom: bottomOverlap,
     rects,
     isFree,
@@ -173,9 +176,10 @@ export function PlayerGrid({ isFullscreen, barTop, barBottom, chatChannels }: Pl
       >
         {/* Stable DOM order: never reorder players, only re-place them. */}
         {slots.map((slot) => {
-          const isDragging = drag?.id === slot.id;
+          const isDragging = !slot.isHidden && drag?.id === slot.id;
           const rect = isDragging ? drag.preview : rects[slot.id];
           const placement = tilePlacement(rect, layout.order.indexOf(slot.id) + 1);
+          const hasHandles = isEditing && !slot.isHidden;
           const onStart = (event: ReactPointerEvent<HTMLElement>, handle: FreeHandle) =>
             tileDrag.start(event, slot.id, handle);
           return (
@@ -188,9 +192,9 @@ export function PlayerGrid({ isFullscreen, barTop, barBottom, chatChannels }: Pl
                 compact={flush && !isFree}
                 style={placement}
                 chatChannel={chatChannels.find((channel) => channel.slotIds.includes(slot.id))}
-                frame={isEditing ? <DragSurface onStart={onStart} /> : undefined}
+                frame={hasHandles ? <DragSurface onStart={onStart} /> : undefined}
               />
-              {isEditing ? <ResizeFrame style={placement} onStart={onStart} /> : null}
+              {hasHandles ? <ResizeFrame style={placement} onStart={onStart} /> : null}
             </Fragment>
           );
         })}

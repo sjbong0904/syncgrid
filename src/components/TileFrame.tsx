@@ -170,9 +170,11 @@ export function useTileDrag({ width, height, chromePx, barTop, barBottom, rects,
           raiseTile(id);
         }
       }
-      const others = Object.entries(useSessionStore.getState().layout.rects)
-        .filter(([otherId]) => otherId !== id)
-        .map(([, rect]) => rect);
+      const { layout, slots } = useSessionStore.getState();
+      const others = slots.flatMap((slot) => {
+        const rect = layout.rects[slot.id];
+        return slot.id !== id && !slot.isHidden && rect ? [rect] : [];
+      });
       const preview = applyFreeDrag({
         handle,
         origin,

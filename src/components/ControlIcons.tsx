@@ -118,6 +118,27 @@ export function ChatIcon({ className }: IconProps) {
   );
 }
 
+type ToggleIconProps = IconProps & { isOff: boolean };
+
+export function EyeIcon({ className, isOff }: ToggleIconProps) {
+  return (
+    <Svg className={`${className ?? "size-4"} ${isOff ? "text-zinc-400" : ""}`}>
+      <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z" />
+      <circle cx="12" cy="12" r="2.5" />
+      {isOff ? <path d="m3 3 18 18" /> : null}
+    </Svg>
+  );
+}
+
+export function ChatBubbleIcon({ className, isOff }: ToggleIconProps) {
+  return (
+    <Svg className={`${className ?? "size-4"} ${isOff ? "text-zinc-400" : ""}`}>
+      <path d="M20 7v7a2 2 0 0 1-2 2H9l-5 4V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2Z" />
+      {isOff ? <path d="m3 3 18 18" /> : null}
+    </Svg>
+  );
+}
+
 export function EmoteIcon({ className }: IconProps) {
   return (
     <Svg className={className}>

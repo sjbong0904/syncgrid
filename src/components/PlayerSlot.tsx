@@ -32,7 +32,6 @@ import {
 import type { YTPlayer } from "@/types/youtube";
 import { ChannelChip } from "@/components/ChatPanel";
 import type { ChatChannel } from "@/lib/twitch-chat";
-import { useChatStore } from "@/store/chat";
 
 export const TILE_CHROME_HEIGHT = 34;
 const YOUTUBE_LIVE_SAMPLE_INTERVAL_MS = 2000;
@@ -67,6 +66,7 @@ export function PlayerSlot({ slot, chrome, isEditing, compact, style, frame, cha
   // playing so the videos read as one bezel-less wall. A tile Twitch refused to
   // start keeps it, to say why; it goes once the tile plays.
   const isPlaying = useSessionStore((state) => state.isPlaying);
+  const isHighlighted = useSessionStore((state) => state.highlightedId === slot.id);
   const chipVisible = !isPlaying || adjustOpen || Boolean(slot.isTwitchPlayRefused);
   const hostRef = useRef<HTMLDivElement>(null);
   const primingRef = useRef(true);
@@ -78,10 +78,6 @@ export function PlayerSlot({ slot, chrome, isEditing, compact, style, frame, cha
   const retrySlot = useSessionStore((state) => state.retrySlot);
   const canSeek = slotCanSeek(slot);
   const twitchKind = slot.provider === "twitch" ? slot.kind : undefined;
-  const isInFeed = useChatStore(
-    (state) => !chatChannel || !state.hiddenLogins.includes(chatChannel.login),
-  );
-  const toggleInFeed = useChatStore((state) => state.toggleInFeed);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -93,6 +89,7 @@ export function PlayerSlot({ slot, chrome, isEditing, compact, style, frame, cha
 
     const currentSlot = () =>
       useSessionStore.getState().slots.find((item) => item.id === slot.id);
+    const shouldPauseEmbed = () => currentSlot()?.isHidden || primingRef.current || shouldForcePause();
     const startPosition = () => {
       const { masterTime } = useSessionStore.getState();
       const item = currentSlot();
@@ -201,7 +198,7 @@ export function PlayerSlot({ slot, chrome, isEditing, compact, style, frame, cha
                 markReady(event.target);
                 if (playing) startLiveProbe(event.target);
 
-                if (playing && (primingRef.current || shouldForcePause())) {
+                if (playing && shouldPauseEmbed()) {
                   try {
                     event.target.pauseVideo();
                   } catch {
@@ -304,7 +301,7 @@ export function PlayerSlot({ slot, chrome, isEditing, compact, style, frame, cha
             } else {
               setSlotStatus(slot.id, "ready");
             }
-            if (shouldForcePause() || primingRef.current) {
+            if (shouldPauseEmbed()) {
               try {
                 twPlayer?.pause();
               } catch {
@@ -316,7 +313,7 @@ export function PlayerSlot({ slot, chrome, isEditing, compact, style, frame, cha
           const onPlaying = () => {
             if (cancelled) return;
             useSessionStore.getState().setTwitchPlayRefused(slot.id, false);
-            if (primingRef.current || shouldForcePause()) {
+            if (shouldPauseEmbed()) {
               try {
                 twPlayer?.pause();
               } catch {
@@ -405,15 +402,18 @@ export function PlayerSlot({ slot, chrome, isEditing, compact, style, frame, cha
 
   const nudgeButton =
     "inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded bg-zinc-800 px-1.5 font-mono text-[11px] text-zinc-300 hover:bg-zinc-700 hover:text-white";
-  const border = isEditing
-    ? "border border-rose-500/60 rounded-lg"
-    : compact
-      ? ""
-      : "rounded-lg border border-zinc-800";
+  const corners = isEditing || !compact ? "rounded-lg" : "";
+  const border = isHighlighted
+    ? "border-2 border-rose-400"
+    : isEditing
+      ? "border border-rose-500/60"
+      : compact
+        ? ""
+        : "border border-zinc-800";
 
   return (
     <article
-      className={`group player-tile @container relative flex min-h-0 min-w-0 flex-col overflow-hidden bg-zinc-900 ${border}`}
+      className={`group player-tile @container relative flex min-h-0 min-w-0 flex-col overflow-hidden bg-zinc-900 ${corners} ${border}`}
       style={style}
       data-tile-id={slot.id}
     >
@@ -464,15 +464,15 @@ export function PlayerSlot({ slot, chrome, isEditing, compact, style, frame, cha
           style={chrome === "overlay" ? undefined : { height: TILE_CHROME_HEIGHT }}
         >
           {chatChannel ? (
-            <span title="Twitch live" className="@max-[240px]:hidden inline-flex shrink-0">
+            <span title="Twitch live" className="@max-[320px]:hidden inline-flex shrink-0">
               <ChannelChip channel={chatChannel} className="size-5" iconClassName="size-3" />
             </span>
           ) : slot.provider === "twitch" && slot.kind === "live" ? (
-            <span className="@max-[240px]:hidden shrink-0 rounded bg-zinc-800 px-1 py-0.5 text-[10px] font-medium text-zinc-400">
+            <span className="@max-[320px]:hidden shrink-0 rounded bg-zinc-800 px-1 py-0.5 text-[10px] font-medium text-zinc-400">
               {badge}
             </span>
           ) : slot.provider === "youtube" ? (
-            <span title="YouTube" className="@max-[240px]:hidden inline-flex shrink-0">
+            <span title="YouTube" className="@max-[320px]:hidden inline-flex shrink-0">
               <YouTubeIcon className="size-5" />
             </span>
           ) : null}
@@ -486,15 +486,16 @@ export function PlayerSlot({ slot, chrome, isEditing, compact, style, frame, cha
             }}
             aria-label="Video label"
             maxLength={40}
-            className={`@max-[240px]:hidden ${chrome === "overlay" ? "w-24" : "w-0 min-w-12 flex-1"} rounded border border-transparent bg-transparent px-1 py-0.5 text-sm text-zinc-100 outline-none hover:border-zinc-700 focus:border-rose-500 focus:bg-zinc-950`}
+            className={`@max-[270px]:hidden ${chrome === "overlay" ? "w-24 min-w-8 shrink" : "w-0 min-w-12 flex-1"} rounded border border-transparent bg-transparent px-1 py-0.5 text-sm text-zinc-100 outline-none hover:border-zinc-700 focus:border-rose-500 focus:bg-zinc-950`}
           />
           {canSeek ? (
             <div className="flex shrink-0 items-center gap-1">
               <span className={`${reveal} items-center gap-1`}>
-                <button type="button" className={`${nudgeButton} @max-[420px]:hidden`} onClick={() => nudge(-5)} title="Back 5s" aria-label="Back 5 seconds">−5</button>
-                <button type="button" className={`${nudgeButton} @max-[300px]:hidden`} onClick={() => nudge(-1)} title="Back 1s" aria-label="Back 1 second">−1</button>
+                <button type="button" className={`${nudgeButton} @max-[500px]:hidden`} onClick={() => nudge(-5)} title="Back 5s" aria-label="Back 5 seconds">−5</button>
+                <button type="button" className={`${nudgeButton} @max-[430px]:hidden`} onClick={() => nudge(-1)} title="Back 1s" aria-label="Back 1 second">−1</button>
                 <button type="button" className={nudgeButton} onClick={() => nudge(-0.1)} title="Back 0.1s" aria-label="Back 0.1 seconds">−0.1</button>
               </span>
+              <span aria-hidden="true" className="text-[9px] text-zinc-400">◀</span>
               <OffsetField
                 offset={slot.offset}
                 onCommit={(seconds) => {
@@ -503,10 +504,11 @@ export function PlayerSlot({ slot, chrome, isEditing, compact, style, frame, cha
                 }}
                 onEditingChange={setAdjustOpen}
               />
+              <span aria-hidden="true" className="text-[9px] text-zinc-400">▶</span>
               <span className={`${reveal} items-center gap-1`}>
                 <button type="button" className={nudgeButton} onClick={() => nudge(0.1)} title="Forward 0.1s" aria-label="Forward 0.1 seconds">+0.1</button>
-                <button type="button" className={`${nudgeButton} @max-[300px]:hidden`} onClick={() => nudge(1)} title="Forward 1s" aria-label="Forward 1 second">+1</button>
-                <button type="button" className={`${nudgeButton} @max-[420px]:hidden`} onClick={() => nudge(5)} title="Forward 5s" aria-label="Forward 5 seconds">+5</button>
+                <button type="button" className={`${nudgeButton} @max-[430px]:hidden`} onClick={() => nudge(1)} title="Forward 1s" aria-label="Forward 1 second">+1</button>
+                <button type="button" className={`${nudgeButton} @max-[500px]:hidden`} onClick={() => nudge(5)} title="Forward 5s" aria-label="Forward 5 seconds">+5</button>
               </span>
             </div>
           ) : null}
@@ -514,27 +516,6 @@ export function PlayerSlot({ slot, chrome, isEditing, compact, style, frame, cha
             <span role="status" className="shrink-0 text-[11px] text-rose-300">
               Press ▶ to play
             </span>
-          ) : null}
-          {chatChannel ? (
-            <button
-              type="button"
-              role="switch"
-              aria-checked={isInFeed}
-              onClick={() => toggleInFeed(chatChannel.login)}
-              title={isInFeed ? "Shown in All chat · click to leave out" : "Left out of All chat · click to show"}
-              className="inline-flex shrink-0 items-center gap-1 rounded px-1 py-0.5 text-[11px] text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
-            >
-              Chat
-              <span
-                aria-hidden
-                className={`relative h-3 w-5 rounded-full transition-colors ${isInFeed ? "" : "bg-zinc-700"}`}
-                style={isInFeed ? { backgroundColor: chatChannel.color } : undefined}
-              >
-                <span
-                  className={`absolute top-0.5 size-2 rounded-full bg-zinc-950 transition-[left] ${isInFeed ? "left-2.5" : "left-0.5"}`}
-                />
-              </span>
-            </button>
           ) : null}
           <button
             type="button"

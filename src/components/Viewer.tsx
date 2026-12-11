@@ -7,6 +7,7 @@ import { MasterControls } from "@/components/MasterControls";
 import { PlayerGrid, useCanHover } from "@/components/PlayerGrid";
 import { RemovedToast } from "@/components/RemovedToast";
 import { SyncGridMark } from "@/components/SyncGridMark";
+import { TabBar } from "@/components/TabBar";
 import { startExtensionBridge } from "@/lib/extension-bridge";
 import { isFullscreenElement, toggleFullscreen } from "@/lib/fullscreen";
 import { importSessionFromUrl, startUrlSync } from "@/lib/share-sync";
@@ -24,6 +25,7 @@ import {
 import { useSessionStore } from "@/store/session";
 
 const FALLBACK_EDGE_HEIGHT_PX = 20;
+const FULLSCREEN_TOP_EDGE_HEIGHT_PX = 6;
 const VIDEO_GRID_AREA = "col-start-1 col-end-2 row-start-2 row-end-3";
 type ChromeEdge = "top" | "bottom";
 
@@ -105,12 +107,11 @@ export function Viewer() {
   const isChatShown = chatOpen && channels.length > 0;
   const canHover = useCanHover();
   const isOverlay = ready && slots.length > 0 && (canHover || isFullscreen);
-  const isUrlBarOverlay = isOverlay && !isFullscreen;
   const isAnyPlaying = useAnyPlayerPlaying();
-  const urlBar = useAutoHideChrome<HTMLElement>({
-    enabled: isUrlBarOverlay,
+  const topBar = useAutoHideChrome<HTMLElement>({
+    enabled: isOverlay,
     canHover,
-    holds: !isAnyPlaying || isEditing,
+    holds: isEditing || (!isFullscreen && !isAnyPlaying),
   });
   const playbackBar = useAutoHideChrome<HTMLDivElement>({
     enabled: isOverlay,
@@ -118,7 +119,7 @@ export function Viewer() {
     canRevealOnKeyDown: true,
     holds: isPlaybackBusy || !isAnyPlaying || isEditing,
   });
-  const urlBarHeight = useBarHeight(urlBar.bind.ref, isUrlBarOverlay);
+  const topBarHeight = useBarHeight(topBar.bind.ref, isOverlay);
   const playbackBarHeight = useBarHeight(playbackBar.bind.ref, isOverlay);
 
   // localStorage restore → optional shared-URL override → keep URL in sync.
@@ -174,6 +175,7 @@ export function Viewer() {
       }
       if (typing || event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.code === "Space") {
+        if (target?.closest("[data-video-tabs]")) return;
         event.preventDefault();
         void playOrPauseAll();
         return;
@@ -226,11 +228,10 @@ export function Viewer() {
           event.stopPropagation();
         }}
       >
-        {/* Keep the home link reachable by Tab so focus can reveal it. */}
+        {/* Keep the top bar reachable by Tab so focus can reveal it. */}
         <header
-          {...urlBar.bind}
-          hidden={isFullscreen}
-          className={`flex items-center border-b border-zinc-800 px-3 py-2 ${chromeClassName("top", isOverlay, urlBar.visible)}`}
+          {...topBar.bind}
+          className={`flex min-w-0 items-center gap-3 border-b border-zinc-800 px-3 py-2 ${chromeClassName("top", isOverlay, topBar.visible)}`}
         >
           <Link href="/" className="shrink-0 py-1" title="SyncGrid home">
             <p className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-zinc-50">
@@ -238,11 +239,12 @@ export function Viewer() {
               SyncGrid
             </p>
           </Link>
+          <TabBar channels={channels} />
         </header>
         <div className={`flex min-h-0 min-w-0 ${VIDEO_GRID_AREA}`}>
           <PlayerGrid
             isFullscreen={isFullscreen}
-            barTop={urlBarHeight}
+            barTop={topBarHeight}
             barBottom={playbackBarHeight}
             chatChannels={channels}
           />
@@ -268,7 +270,13 @@ export function Viewer() {
             if (stage) void toggleFullscreen(stage);
           }}
         />
-        {!urlBar.visible ? <EdgeHotZone edge="top" height={urlBarHeight} reveal={urlBar.reveal} /> : null}
+        {!topBar.visible ? (
+          <EdgeHotZone
+            edge="top"
+            height={isFullscreen ? FULLSCREEN_TOP_EDGE_HEIGHT_PX : topBarHeight}
+            reveal={topBar.reveal}
+          />
+        ) : null}
         {!playbackBar.visible ? <EdgeHotZone edge="bottom" height={playbackBarHeight} reveal={playbackBar.reveal} /> : null}
       </div>
       <RemovedToast />

@@ -89,6 +89,7 @@ export function MasterControls({
   const duration = useMemo(() => getMasterDuration(slots), [slots]);
   const { mode, liveCount } = useMemo(() => getTimelineMode(slots), [slots]);
   const disabled = mode === "empty" || isSyncing;
+  const hasVisibleSlot = slots.some((slot) => !slot.isHidden);
   const canScrub = !disabled && mode !== "live-only" && duration > 0;
 
   const [layoutOpen, setLayoutOpen] = useState(false);
@@ -221,7 +222,7 @@ export function MasterControls({
           <div className={BAR_SLOT}>
             <button
               type="button"
-              disabled={disabled}
+              disabled={disabled || !hasVisibleSlot}
               onClick={() => (isPlaying ? pauseAll() : void playAll())}
               aria-label={playLabel}
               title={`${playLabel} (Space)`}

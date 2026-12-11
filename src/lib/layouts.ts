@@ -87,6 +87,14 @@ export function isPresetId(value: string): value is PresetId {
 
 export const EMPTY_LAYOUT: Layout = { preset: "auto", rects: {}, order: [] };
 
+export function visibleLayout(layout: Layout, hiddenIds: ReadonlySet<string>): Layout {
+  return {
+    ...layout,
+    order: layout.order.filter((id) => !hiddenIds.has(id)),
+    rects: Object.fromEntries(Object.entries(layout.rects).filter(([id]) => !hiddenIds.has(id))),
+  };
+}
+
 export function hasLayoutChanged(a: Layout, b: Layout): boolean {
   const entries = Object.entries(a.rects);
   return a.preset !== b.preset || entries.length !== Object.keys(b.rects).length ||

@@ -35,6 +35,7 @@ export type Slot = {
   duration: number;
   status: SlotStatus;
   errorMessage?: string;
+  isHidden?: boolean;
   /** Twitch ignored play() for this tile; it needs a click on its own player. */
   isTwitchPlayRefused?: boolean;
   /** Bumped to force the player to be re-created. */
@@ -43,7 +44,7 @@ export type Slot = {
 
 export type PersistedSlot = Pick<
   Slot,
-  "id" | "provider" | "kind" | "mediaId" | "sourceKey" | "label" | "offset"
+  "id" | "provider" | "kind" | "mediaId" | "sourceKey" | "label" | "offset" | "isHidden"
 >;
 
 export type SharedSessionInput = {
@@ -70,6 +71,7 @@ type SessionState = {
   editBaseline: Layout | null;
   freeStageHint: FreeStageHint | undefined;
   showTileInfo: boolean;
+  highlightedId: string | null;
   lastRemoved: { slot: Slot; index: number; rect: Rect | null } | null;
   restoreRemoved: () => void;
   clearRemoved: () => void;
@@ -83,6 +85,8 @@ type SessionState = {
   ) => void;
   setYouTubeLive: (id: string) => void;
   setTwitchPlayRefused: (id: string, isRefused: boolean) => void;
+  setHidden: (id: string, isHidden: boolean) => void;
+  setHighlighted: (id: string | null) => void;
   setLabel: (id: string, label: string) => void;
   nudgeOffset: (id: string, delta: number) => void;
   setOffset: (id: string, offset: number) => void;
@@ -147,6 +151,7 @@ function hydrateSlots(persisted: PersistedSlot[] | undefined): Slot[] {
         sourceKey: slot.sourceKey ?? `${provider}:${provider === "youtube" ? "vod" : kind}:${slot.mediaId}`,
         label: slot.label ?? "",
         offset: kind === "live" ? 0 : Number(slot.offset) || 0,
+        isHidden: Boolean(slot.isHidden),
         duration: 0,
         status: "loading" as const,
         nonce: 0,
@@ -254,6 +259,7 @@ export const useSessionStore = create<SessionState>()(
       editBaseline: null,
       freeStageHint: undefined,
       showTileInfo: true,
+      highlightedId: null,
       lastRemoved: null,
 
       addVideos: (items, { canRearrange = false } = {}) => {
@@ -275,7 +281,7 @@ export const useSessionStore = create<SessionState>()(
       },
 
       removeSlot: (id) => {
-        const { slots, layout, isEditing } = get();
+        const { slots, layout, isEditing, highlightedId } = get();
         const index = slots.findIndex((slot) => slot.id === id);
         if (index === -1) return;
         const removed = slots[index];
@@ -287,6 +293,7 @@ export const useSessionStore = create<SessionState>()(
         set({
           slots: nextSlots,
           ...layoutAfterSlotChange(nextLayout, nextSlots.length, isEditing),
+          highlightedId: highlightedId === id ? null : highlightedId,
           lastRemoved: { slot: removed, index, rect },
         });
       },
@@ -393,7 +400,7 @@ export const useSessionStore = create<SessionState>()(
         const { slots, isPlaying } = get();
         const target = slots.find((slot) => slot.id === id);
         if (target?.provider !== "twitch") return;
-        if (isRefused && (!isPlaying || target.status === "error")) return;
+        if (isRefused && (!isPlaying || target.isHidden || target.status === "error")) return;
         if (Boolean(target.isTwitchPlayRefused) === isRefused) return;
         set({
           slots: slots.map((slot) =>
@@ -402,6 +409,23 @@ export const useSessionStore = create<SessionState>()(
               : slot,
           ),
         });
+      },
+
+      setHidden: (id, isHidden) => {
+        const { slots } = get();
+        const target = slots.find((slot) => slot.id === id);
+        if (!target || Boolean(target.isHidden) === isHidden) return;
+        set({
+          slots: slots.map((slot) =>
+            slot === target
+              ? { ...slot, isHidden, isTwitchPlayRefused: isHidden ? undefined : slot.isTwitchPlayRefused }
+              : slot,
+          ),
+        });
+      },
+
+      setHighlighted: (highlightedId) => {
+        if (get().highlightedId !== highlightedId) set({ highlightedId });
       },
 
       setLabel: (id, label) => {
@@ -517,6 +541,7 @@ export const useSessionStore = create<SessionState>()(
       setShowTileInfo: (showTileInfo) => set({ showTileInfo }),
 
       loadShared: (input) => {
+        const { slots: currentSlots, isEditing } = get();
         const slots: Slot[] = [];
         const seen = new Set<string>();
         const customRects: Record<string, Rect> = {};
@@ -540,6 +565,11 @@ export const useSessionStore = create<SessionState>()(
           }
         });
 
+        const currentBySource = new Map(currentSlots.map((slot) => [slot.sourceKey, slot]));
+        if (currentBySource.size === seen.size && slots.every((slot) => currentBySource.has(slot.sourceKey))) {
+          for (const slot of slots) slot.isHidden = currentBySource.get(slot.sourceKey)?.isHidden;
+        }
+
         const ids = slots.map((slot) => slot.id);
         let layout: Layout;
         if (input.layout?.preset === "custom") {
@@ -562,11 +592,12 @@ export const useSessionStore = create<SessionState>()(
 
         set({
           slots,
-          ...layoutAfterSlotChange(layout, slots.length, get().isEditing),
+          ...layoutAfterSlotChange(layout, slots.length, isEditing),
           masterTime: Math.max(0, input.masterTime),
           playbackRate: input.playbackRate,
           isPlaying: false,
           isSyncing: false,
+          highlightedId: null,
         });
       },
 
@@ -580,6 +611,7 @@ export const useSessionStore = create<SessionState>()(
           layout: EMPTY_LAYOUT,
           isEditing: false,
           editBaseline: null,
+          highlightedId: null,
           lastRemoved: null,
         });
       },
@@ -598,6 +630,7 @@ export const useSessionStore = create<SessionState>()(
           sourceKey: slot.sourceKey,
           label: slot.label,
           offset: slot.offset,
+          isHidden: slot.isHidden,
         })),
         masterTime: state.masterTime,
         playbackRate: state.playbackRate,
