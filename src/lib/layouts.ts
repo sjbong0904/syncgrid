@@ -18,6 +18,7 @@ export const FREE_SCALE = 10000;
 export const FREE_MIN_SIZE = 500;
 const FREE_NEW_TILE_SIZE = 4000;
 const FREE_NEW_TILE_STEP = 500;
+const FREE_REARRANGE_MIN_WIDTH = 3000;
 const FREE_CASCADE_START = 300;
 const FREE_CASCADE_STEP = 500;
 const VIDEO_ASPECT = 16 / 9;
@@ -330,6 +331,18 @@ export function findFreeSpot(
     }
   }
   return null;
+}
+
+/** Checks the spots that the accepted additions would occupy in order. */
+export function needsRearrange(layout: Layout, count: number, hint?: FreeStageHint): boolean {
+  if (layout.preset !== "free" || count <= 0) return false;
+  const occupied = Object.values(layout.rects);
+  for (let index = 0; index < count; index += 1) {
+    const rect = findFreeSpot(occupied, hint);
+    if (!rect || rect.w < FREE_REARRANGE_MIN_WIDTH) return true;
+    occupied.push(rect);
+  }
+  return false;
 }
 
 /** Where a tile lands when no empty spot fits. */

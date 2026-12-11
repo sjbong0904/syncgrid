@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { planAdd } from "@/lib/extension-protocol";
 import type { MediaKind, MediaProvider, ParsedMediaInput } from "@/lib/media";
 import {
   EMPTY_LAYOUT,
@@ -8,6 +9,7 @@ import {
   isPresetId,
   layoutOrder,
   legacyGridToFree,
+  needsRearrange,
   reconcileLayout,
   visualOrder,
   type FreeStageHint,
@@ -17,6 +19,8 @@ import {
 } from "@/lib/layouts";
 
 export const MAX_SLOTS = 12;
+// Keep the legacy name so saved sessions from YT MultiViewer are restored.
+export const SESSION_STORAGE_KEY = "yt-multiviewer-session";
 
 export type SlotStatus = "loading" | "ready" | "error";
 
@@ -67,7 +71,7 @@ type SessionState = {
   lastRemoved: { slot: Slot; index: number; rect: Rect | null } | null;
   restoreRemoved: () => void;
   clearRemoved: () => void;
-  addVideos: (items: ParsedMediaInput[]) => number;
+  addVideos: (items: ParsedMediaInput[], options?: { canRearrange?: boolean }) => number;
   removeSlot: (id: string) => void;
   retrySlot: (id: string) => void;
   setSlotStatus: (
@@ -241,25 +245,20 @@ export const useSessionStore = create<SessionState>()(
       showTileInfo: true,
       lastRemoved: null,
 
-      addVideos: (items) => {
+      addVideos: (items, { canRearrange = false } = {}) => {
         const { slots, layout, freeStageHint } = get();
-        const existing = new Set(slots.map((slot) => slot.sourceKey));
-        const accepted: Slot[] = [];
-
-        for (const item of items) {
-          if (existing.has(item.sourceKey)) continue;
-          if (slots.length + accepted.length >= MAX_SLOTS) break;
-          existing.add(item.sourceKey);
-          accepted.push(createSlot(item, slots.length + accepted.length));
-        }
+        const { accepted } = planAdd(items, slots.map((slot) => slot.sourceKey), MAX_SLOTS - slots.length);
 
         if (accepted.length === 0) return 0;
 
-        const nextSlots = [...slots, ...accepted];
+        const nextLayout: Layout = canRearrange && needsRearrange(layout, accepted.length, freeStageHint)
+          ? { preset: "auto", rects: {}, order: layoutOrder(layout, slots.map((slot) => slot.id)) }
+          : layout;
+        const nextSlots = [...slots, ...accepted.map((item, index) => createSlot(item, slots.length + index))];
         set({
           slots: nextSlots,
           layout: reconcileLayout(
-            layout,
+            nextLayout,
             nextSlots.map((slot) => slot.id),
             freeStageHint,
           ),
@@ -569,9 +568,7 @@ export const useSessionStore = create<SessionState>()(
       },
     }),
     {
-      // Legacy key from the old "YT MultiViewer" name; renaming it would
-      // drop everyone's saved session.
-      name: "yt-multiviewer-session",
+      name: SESSION_STORAGE_KEY,
       version: 5,
       storage: persistStorage,
       migrate: (persisted) => persisted as never,

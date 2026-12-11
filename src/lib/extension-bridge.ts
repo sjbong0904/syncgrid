@@ -10,6 +10,7 @@ import {
 } from "@/lib/extension-protocol";
 import { parseMediaInput } from "@/lib/parse-media";
 import type { ParsedMediaInput } from "@/lib/media";
+import { skipsRearrangeWarning } from "@/lib/rearrange-preference";
 import { MAX_SLOTS, useSessionStore } from "@/store/session";
 
 function post(message: PageMessage) {
@@ -40,7 +41,9 @@ function addFromExtension(urls: string[]): AddResult {
     slots.map((slot) => slot.sourceKey),
     MAX_SLOTS - slots.length,
   );
-  const added = accepted.length > 0 ? addVideos(accepted) : 0;
+  const added = accepted.length > 0
+    ? addVideos(accepted, { canRearrange: skipsRearrangeWarning() })
+    : 0;
   return { added, duplicate, invalid, full, count: slotCount() };
 }
 

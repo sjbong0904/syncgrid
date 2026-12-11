@@ -9,6 +9,7 @@ import {
   freezeRects,
   layoutOrder,
   legacyGridToFree,
+  needsRearrange,
   reconcileLayout,
   templateRects,
 } from "../../src/lib/layouts.ts";
@@ -119,6 +120,35 @@ test("reconcileLayout accounts for the stage aspect, info bar, and both insets",
 test("findFreeSpot shrinks the tile when the default width does not fit", () => {
   const rect = findFreeSpot([{ x: 0, y: 0, w: 6500, h: FREE_SCALE }]);
   assert.deepEqual(rect, { x: 6500, y: 0, w: 3500, h: 3500 });
+});
+
+test("needsRearrange only checks additions to a free layout", () => {
+  const rects = { a: { x: 0, y: 0, w: FREE_SCALE, h: FREE_SCALE } };
+  assert.equal(needsRearrange({ preset: "auto", rects, order: ["a"] }, 1), false);
+  assert.equal(needsRearrange({ preset: "free", rects, order: ["a"] }, 0), false);
+  assert.equal(needsRearrange({ preset: "free", rects, order: ["a"] }, 1), true);
+});
+
+test("needsRearrange rejects a 15% gap and accepts a 30% gap", () => {
+  const layout = { preset: "free", rects: { a: { x: 0, y: 0, w: 8500, h: FREE_SCALE } }, order: ["a"] };
+  assert.equal(needsRearrange(layout, 1), true);
+  layout.rects.a.w = 7000;
+  assert.equal(needsRearrange(layout, 1), false);
+});
+
+test("needsRearrange reserves space for each accepted video without changing the layout", () => {
+  const rect = { x: 0, y: 0, w: 7000, h: FREE_SCALE };
+  const layout = { preset: "free", rects: { a: rect }, order: ["a"] };
+  assert.equal(needsRearrange(layout, 3), false);
+  assert.equal(needsRearrange(layout, 4), true);
+  assert.deepEqual(layout.rects, { a: rect });
+});
+
+test("needsRearrange uses the same aspect, info bar, and insets as placement", () => {
+  const layout = { preset: "free", rects: {}, order: [] };
+  const hint = { aspect: 32 / 9, chrome: 250, insetTop: 1500, insetBottom: 2250 };
+  assert.equal(needsRearrange(layout, 1, hint), false);
+  assert.equal(needsRearrange(layout, 1, { ...hint, insetBottom: 2251 }), true);
 });
 
 test("reconcileLayout falls back to cascading when the stage is full", () => {
