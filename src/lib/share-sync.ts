@@ -9,7 +9,7 @@ import { slotsInVisualOrder, useSessionStore } from "@/store/session";
 const URL_WRITE_DELAY_MS = 800;
 
 function sourceKey(provider: string, kind: string, mediaId: string) {
-  return `${provider}:${kind}:${mediaId}`;
+  return `${provider}:${provider === "youtube" ? "vod" : kind}:${mediaId}`;
 }
 
 /** Store → share params. Slots are listed in on-screen order. */

@@ -75,6 +75,7 @@ type SessionState = {
     status: SlotStatus,
     extras?: { duration?: number; errorMessage?: string },
   ) => void;
+  setYouTubeLive: (id: string) => void;
   setTwitchPlayRefused: (id: string, isRefused: boolean) => void;
   setLabel: (id: string, label: string) => void;
   nudgeOffset: (id: string, delta: number) => void;
@@ -135,7 +136,7 @@ function hydrateSlots(persisted: PersistedSlot[] | undefined): Slot[] {
         provider,
         kind,
         mediaId: slot.mediaId,
-        sourceKey: slot.sourceKey ?? `${provider}:${kind}:${slot.mediaId}`,
+        sourceKey: slot.sourceKey ?? `${provider}:${provider === "youtube" ? "vod" : kind}:${slot.mediaId}`,
         label: slot.label ?? "",
         offset: kind === "live" ? 0 : Number(slot.offset) || 0,
         duration: 0,
@@ -369,6 +370,18 @@ export const useSessionStore = create<SessionState>()(
                   isTwitchPlayRefused: status === "error" ? undefined : slot.isTwitchPlayRefused,
                 }
               : slot,
+          ),
+        });
+      },
+
+      setYouTubeLive: (id) => {
+        const { slots } = get();
+        const target = slots.find((slot) => slot.id === id);
+        if (target?.provider !== "youtube" || target.kind === "live") return;
+        // Keep the same source key as YouTube input URLs for duplicate detection.
+        set({
+          slots: slots.map((slot) =>
+            slot === target ? { ...slot, kind: "live", offset: 0, duration: 0, status: "ready" } : slot,
           ),
         });
       },

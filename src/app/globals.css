@@ -63,6 +63,50 @@ body {
   outline-offset: 2px;
 }
 
+.master-timeline {
+  --timeline-track-size: 4px;
+  --timeline-track: linear-gradient(
+    to right,
+    var(--color-rose-500) var(--timeline-progress),
+    var(--color-zinc-600) var(--timeline-progress)
+  );
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.master-timeline::-webkit-slider-runnable-track {
+  height: var(--timeline-track-size);
+  border-radius: 999px;
+  background: var(--timeline-track);
+}
+
+.master-timeline::-moz-range-track {
+  height: var(--timeline-track-size);
+  border-radius: 999px;
+  background: var(--timeline-track);
+}
+
+.master-timeline::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--timeline-thumb-size);
+  height: var(--timeline-thumb-size);
+  margin-top: calc((var(--timeline-track-size) - var(--timeline-thumb-size)) / 2);
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-rose-500);
+}
+
+.master-timeline::-moz-range-thumb {
+  width: var(--timeline-thumb-size);
+  height: var(--timeline-thumb-size);
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-rose-500);
+}
+
 html:lang(ja) body {
   font-family: var(--font-geist-sans), "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", Meiryo, sans-serif;
 }

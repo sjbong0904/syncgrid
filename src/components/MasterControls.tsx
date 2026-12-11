@@ -1,6 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentPropsWithRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentPropsWithRef,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import {
   ChatIcon,
   ExitFullscreenIcon,
@@ -12,6 +21,13 @@ import {
   SpinnerIcon,
 } from "@/components/ControlIcons";
 import { LayoutPanel } from "@/components/LayoutPanel";
+import {
+  getTimelineMode,
+  timelineThumbPosition,
+  timelineTimeAtPosition,
+  TIMELINE_STEP,
+  TIMELINE_THUMB_SIZE,
+} from "@/lib/master-timeline";
 import { formatClock } from "@/lib/time";
 import {
   applyPlaybackRateToAll,
@@ -56,7 +72,9 @@ export function MasterControls({
   const setMasterTime = useSessionStore((state) => state.setMasterTime);
   const setPlaybackRate = useSessionStore((state) => state.setPlaybackRate);
   const duration = useMemo(() => getMasterDuration(slots), [slots]);
-  const disabled = slots.length === 0 || isSyncing;
+  const { mode, liveCount } = useMemo(() => getTimelineMode(slots), [slots]);
+  const disabled = mode === "empty" || isSyncing;
+  const canScrub = !disabled && mode !== "live-only" && duration > 0;
 
   const [layoutOpen, setLayoutOpen] = useState(false);
   const closeLayout = useCallback(() => setLayoutOpen(false), []);
@@ -67,36 +85,68 @@ export function MasterControls({
   // thumb jump back under the cursor.
   const [scrub, setScrub] = useState<number | null>(null);
   const scrubRef = useRef<number | null>(null);
+  const [scrubPointer, setScrubPointer] = useState<number | null>(null);
+  const [hover, setHover] = useState<{ x: number; width: number } | null>(null);
+  if (!canScrub && (scrub !== null || scrubPointer !== null || hover !== null)) {
+    setScrub(null);
+    setScrubPointer(null);
+    setHover(null);
+  }
+  useEffect(() => {
+    if (!canScrub) scrubRef.current = null;
+  }, [canScrub]);
+
   const shownTime = scrub ?? masterTime;
-  const sliderMax = Math.max(duration, shownTime, 1);
+  const sliderMax = duration || 1;
+  const sliderValue = duration > 0 ? Math.min(shownTime, sliderMax) : 0;
+  const thumbPosition = timelineThumbPosition(sliderValue, sliderMax);
+  const hoverBubble = hover && {
+    time: timelineTimeAtPosition(hover.x, hover.width, sliderMax),
+    left: `${(hover.x / hover.width) * 100}%`,
+  };
+  const bubble = scrubPointer === null ? hoverBubble : { time: sliderValue, left: thumbPosition };
+
+  function previewAtPointer(event: ReactPointerEvent<HTMLInputElement>) {
+    if (!canScrub || scrubPointer !== null || event.pointerType === "touch") return;
+    const { left, width } = event.currentTarget.getBoundingClientRect();
+    if (width > 0) {
+      setHover({ x: Math.min(width, Math.max(0, event.clientX - left)), width });
+    }
+  }
 
   const commitScrub = useCallback(() => {
     const value = scrubRef.current;
-    if (value === null) return;
     scrubRef.current = null;
     setScrub(null);
+    setScrubPointer(null);
+    setHover(null);
+    if (value === null || !canScrub) return;
     const { isPlaying: playing } = useSessionStore.getState();
-    setMasterTime(value);
+    setMasterTime(Math.min(value, sliderMax));
     void seekAllToMaster(playing);
-  }, [setMasterTime]);
+  }, [canScrub, setMasterTime, sliderMax]);
 
   useEffect(() => {
-    if (scrub === null) return;
-    window.addEventListener("pointerup", commitScrub);
-    window.addEventListener("pointercancel", commitScrub);
+    if (scrubPointer === null) return;
+    function onPointerEnd(event: PointerEvent) {
+      if (event.pointerId === scrubPointer) commitScrub();
+    }
+    window.addEventListener("pointerup", onPointerEnd);
+    window.addEventListener("pointercancel", onPointerEnd);
     return () => {
-      window.removeEventListener("pointerup", commitScrub);
-      window.removeEventListener("pointercancel", commitScrub);
+      window.removeEventListener("pointerup", onPointerEnd);
+      window.removeEventListener("pointercancel", onPointerEnd);
     };
-  }, [scrub, commitScrub]);
+  }, [scrubPointer, commitScrub]);
 
-  const isBusy = slots.length > 0 && (layoutOpen || menuOpen || scrub !== null);
+  const isBusy = mode !== "empty" &&
+    (layoutOpen || menuOpen || (canScrub && (bubble !== null || scrub !== null)));
   useEffect(() => {
     onBusyChange(isBusy);
   }, [isBusy, onBusyChange]);
 
   // Nothing to control yet: the empty-state card carries the page.
-  if (slots.length === 0) return null;
+  if (mode === "empty") return null;
 
   const presetLabel =
     layoutPreset === "free"
@@ -120,36 +170,79 @@ export function MasterControls({
         </button>
 
         <div className="order-first flex basis-full items-center gap-3 @min-[640px]:order-none @min-[640px]:mx-2 @min-[640px]:basis-0 @min-[640px]:flex-1">
-          <span className="font-mono text-xs tabular-nums text-zinc-300">
-            {formatClock(shownTime)}
-          </span>
-          <input
-            type="range"
-            min={0}
-            max={sliderMax}
-            step={0.1}
-            value={Math.min(shownTime, sliderMax)}
-            disabled={disabled}
-            onChange={(event) => {
-              const value = Number(event.target.value);
-              scrubRef.current = value;
-              setScrub(value);
-            }}
-            onKeyUp={(event) => {
-              if (
-                ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(
-                  event.key,
-                )
-              ) {
-                commitScrub();
-              }
-            }}
-            aria-label="Master timeline"
-            className="min-w-0 flex-1 accent-rose-500 disabled:opacity-40"
-          />
-          <span className="font-mono text-xs tabular-nums text-zinc-400">
-            {duration > 0 ? formatClock(duration) : "--:--"}
-          </span>
+          {mode === "live-only" ? (
+            <span
+              title="Live videos play in real time and have no timeline"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-200"
+            >
+              <span aria-hidden className="size-2 rounded-full bg-rose-500" />
+              LIVE
+            </span>
+          ) : (
+            <>
+              <span className="font-mono text-xs tabular-nums text-zinc-300">
+                {formatClock(shownTime)}
+              </span>
+              <div className="relative flex min-w-0 flex-1">
+                <input
+                  type="range"
+                  min={0}
+                  max={sliderMax}
+                  step={TIMELINE_STEP}
+                  value={sliderValue}
+                  disabled={!canScrub}
+                  onPointerEnter={previewAtPointer}
+                  onPointerMove={previewAtPointer}
+                  onPointerLeave={() => setHover(null)}
+                  onPointerDown={(event) => {
+                    if (!canScrub || !event.isPrimary || event.button !== 0) return;
+                    setScrub(event.currentTarget.valueAsNumber);
+                    setScrubPointer(event.pointerId);
+                    setHover(null);
+                  }}
+                  onChange={(event) => {
+                    const value = event.currentTarget.valueAsNumber;
+                    scrubRef.current = value;
+                    setScrub(value);
+                  }}
+                  onBlur={commitScrub}
+                  onKeyUp={(event) => {
+                    if (
+                      ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(
+                        event.key,
+                      )
+                    ) {
+                      commitScrub();
+                    }
+                  }}
+                  aria-label="Master timeline"
+                  aria-valuetext={duration > 0 ? formatClock(sliderValue) : "Timeline unavailable"}
+                  className="master-timeline h-6 w-full touch-none disabled:opacity-40"
+                  style={{
+                    "--timeline-thumb-size": `${TIMELINE_THUMB_SIZE}px`,
+                    "--timeline-progress": thumbPosition,
+                  } as CSSProperties}
+                />
+                {canScrub && bubble ? (
+                  <span
+                    aria-hidden
+                    className="pointer-events-none absolute bottom-full z-10 mb-1 -translate-x-1/2 whitespace-nowrap rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-xs tabular-nums text-zinc-100"
+                    style={{ left: bubble.left }}
+                  >
+                    {formatClock(bubble.time)}
+                  </span>
+                ) : null}
+              </div>
+              <span className="font-mono text-xs tabular-nums text-zinc-400">
+                {duration > 0 ? formatClock(duration) : "--:--"}
+              </span>
+              {mode === "mixed" ? (
+                <span title="Live videos don't follow the timeline" className="shrink-0 text-xs text-zinc-400">
+                  +{liveCount} live
+                </span>
+              ) : null}
+            </>
+          )}
         </div>
 
         <select

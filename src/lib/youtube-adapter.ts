@@ -1,6 +1,15 @@
 import type { MediaPlayer } from "@/lib/media";
 import type { YTPlayer } from "@/types/youtube";
 
+export function readYouTubeLiveFlag(player: YTPlayer): boolean | undefined {
+  try {
+    return player.getVideoData?.()?.isLive;
+  } catch {
+    // Some embeds don't expose video data yet.
+    return undefined;
+  }
+}
+
 export function wrapYouTubePlayer(player: YTPlayer): MediaPlayer {
   return {
     provider: "youtube",

@@ -22,6 +22,7 @@ test("only Twitch live tiles get a chat channel, numbered in tile order", () => 
     slot("a", "youtube", "vod", "dQw4w9WgXcQ"),
     slot("b", "twitch", "live", "Alpha"),
     slot("c", "twitch", "vod", "123456789"),
+    slot("e", "youtube", "live", "abcdefghijk"),
     slot("d", "twitch", "live", "beta"),
   ]);
   assert.deepEqual(

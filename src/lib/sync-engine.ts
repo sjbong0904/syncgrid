@@ -371,7 +371,7 @@ function captureUserSeeks(): void {
   if (!isPlaying && heldSlotId !== null) {
     const slot = useSessionStore.getState().slots.find((item) => item.id === heldSlotId);
     const player = slot ? getPlayer(slot.id) : undefined;
-    if (!slot || !player) {
+    if (!slot || !player || !slotCanSeek(slot)) {
       heldSlotId = null;
     } else {
       try {
